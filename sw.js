@@ -1,4 +1,4 @@
-const CACHE = 'cath-logbook-c3a061c755fc';
+const CACHE = 'cath-logbook-584879ff424e';
 const FILES = ["./","app.js","manifest.webmanifest","icon-180.png","icon-512.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

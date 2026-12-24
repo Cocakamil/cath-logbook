@@ -42,6 +42,8 @@ export function CasesScreen() {
   /** Filters that count something, shown only while there is something to count. */
   const counted: Record<string, number> = { [TO_COMPLETE]: waiting, [DUE]: due };
 
+  /** Nothing logged yet: both ways to add a case stand in the middle of the screen instead of at the top. */
+  const first = !loading && !cases.length && !error;
   const add = () => {
     if (!draft) return nav.navigate('Edit', {});
     ask({ title: 'You have an unfinished case', options: [{ label: 'Finish it', run: () => nav.navigate('Edit', { resume: true }) }, { label: 'Discard it and start new', danger: true, run: () => { void discard(); nav.navigate('Edit', {}); } }] });
@@ -54,11 +56,11 @@ export function CasesScreen() {
 
   const head = (
     <View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 48 }}>
         {width >= 350 ? <View style={{ marginRight: 10 }}><Mark height={32} /></View> : null}
         <T kind="large" header lines={1} style={{ flex: 1 }}>Cases</T>
-        <View style={{ marginRight: 10 }}><Button kind="tinted" icon="bolt" label="Quick add" onPress={() => nav.navigate('Quick')} /></View>
-        <IconButton filled name="plus" label="Add case" onPress={add} />
+        {first ? null : <><View style={{ marginRight: 10 }}><Button kind="tinted" icon="bolt" label="Quick add" onPress={() => nav.navigate('Quick')} /></View>
+        <IconButton filled name="plus" label="Add case" onPress={add} /></>}
       </View>
       {!store.persistent ? <Banner>Saving is not available in this view, so cases added here will be lost. Open the logbook signed in to Claude.</Banner> : null}
       <BackupReminder focused={focused} />
@@ -96,7 +98,10 @@ export function CasesScreen() {
       <View style={{ paddingHorizontal: 32, paddingTop: 72, alignItems: 'center', gap: 12 }}>
         <T kind="title" style={{ textAlign: 'center' }}>Log your first case</T>
         <T color={t.second} style={{ textAlign: 'center' }}>Coronary angiography, PCI, valve, structural, peripheral and support procedures, with photos.</T>
-        <View style={{ marginTop: 8 }}><Button kind="filled" icon="plus" label="Add case" onPress={add} /></View>
+        <View style={{ marginTop: 8, gap: 12, width: '100%', maxWidth: 280 }}>
+          <Button kind="filled" icon="plus" label="Add case" onPress={add} />
+          <Button kind="tinted" icon="bolt" label="Quick add" onPress={() => nav.navigate('Quick')} />
+        </View>
       </View>
     );
   return (
