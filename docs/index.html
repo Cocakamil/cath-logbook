@@ -21,8 +21,11 @@ html,body,#root{height:100%}
 body{margin:0;overflow:hidden;background:light-dark(#F7F1E7,#1D1A1A);font-family:system-ui,-apple-system,sans-serif}
 :root{color-scheme:light dark}
 #root{display:flex}
-/* iPhone (iOS 26 and later) blurs the top of an installed web app unless a solid, full-width fixed element sits behind the status bar */
-#top{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background-color:light-dark(#F7F1E7,#1D1A1A);z-index:10}
+/* iPhone (iOS 26 and later) blurs the top of an installed web app, down over the first line of text, unless a solid, full-width
+   fixed box is found 4 px below the top edge. The box must be taller than 10 px for its colour to be read. It cannot be sized by
+   the safe area alone: with the default status bar the page starts below the clock and that inset is 0.
+   https://github.com/rexdotsh/ios-pwa-top-blur */
+#top{position:fixed;top:0;left:0;right:0;height:max(12px,env(safe-area-inset-top));background-color:light-dark(#F7F1E7,#1D1A1A);z-index:2147483647;pointer-events:none}
 input:focus-visible,textarea:focus-visible{outline:none}
 :is(button,a,[role],input[type=date]):focus-visible{outline:3px solid light-dark(#6B1E2E,#D8C3A0);outline-offset:2px}
 </style>
