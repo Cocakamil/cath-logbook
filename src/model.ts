@@ -360,6 +360,19 @@ export function goalCount(cases: Case[], g: Goal): number {
   return cases.filter((c) => m.test(c) && (!g.primaryOnly || c.role === 'Primary operator')).length;
 }
 
+/** The last backup made on this device. */
+export type LastBackup = { at: string; cases: number };
+/** One calendar month later, kept inside the shorter month: 31 January gives 28 or 29 February. */
+export function monthAfter(at: Date): Date {
+  const last = new Date(at.getFullYear(), at.getMonth() + 2, 0).getDate();
+  return new Date(at.getFullYear(), at.getMonth() + 1, Math.min(at.getDate(), last));
+}
+/** Due with three cases and no backup, then a month after the last one if a case was added or changed since. */
+export function backupDue(cases: Case[], last: LastBackup | null, now = new Date()): boolean {
+  if (!last) return cases.length >= 3;
+  return now >= monthAfter(new Date(last.at)) && cases.some((c) => c.updatedAt > last.at);
+}
+
 export type Period = 'all' | 'year' | '12m';
 export function inPeriod(c: Case, period: Period, now = new Date()): boolean {
   if (period === 'all') return true;

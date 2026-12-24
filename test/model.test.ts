@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SETTINGS, PROCEDURES, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, presentation, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, presentation, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -117,4 +117,16 @@ test('new cases start with the chosen defaults', () => {
   assert.ok(closureFits('Plug device', ['Right radial', 'Right femoral artery']) && !closureFits('Suture device', ['Right radial']));
   // defaults never reach a stored case
   assert.equal(normaliseCase({ id: 'x' }).urgency, null);
+});
+
+test('a backup is due monthly, and only when something changed', () => {
+  const c = (updatedAt: string) => make(['cag'], { updatedAt });
+  const last = { at: '2026-01-10T12:00:00Z', cases: 1 };
+  assert.equal(isoDate(monthAfter(new Date(2026, 0, 31))), '2026-02-28');
+  assert.equal(isoDate(monthAfter(new Date(2026, 11, 24))), '2027-01-24');
+  assert.ok(!backupDue([c('2026-01-01T00:00:00Z'), c('2026-01-01T00:00:00Z')], null));
+  assert.ok(backupDue(Array.from({ length: 3 }, () => c('2026-01-01T00:00:00Z')), null));
+  assert.ok(!backupDue([c('2026-01-20T00:00:00Z')], last, new Date(2026, 1, 9)));
+  assert.ok(backupDue([c('2026-01-20T00:00:00Z')], last, new Date(2026, 1, 10)));
+  assert.ok(!backupDue([c('2026-01-09T00:00:00Z')], last, new Date(2026, 5, 1))); // nothing new since
 });

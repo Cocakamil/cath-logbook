@@ -56,7 +56,7 @@ export function CasesScreen() {
         <IconButton filled name="plus" label="Add case" onPress={add} />
       </View>
       {!store.persistent ? <Banner>Saving is not available in this view, so cases added here will be lost. Open the logbook signed in to Claude.</Banner> : null}
-      <BackupReminder count={cases.length} focused={focused} />
+      <BackupReminder focused={focused} />
       <UpdateNotice />
       {error ? <Banner>{error}</Banner> : null}
       {draft ? (

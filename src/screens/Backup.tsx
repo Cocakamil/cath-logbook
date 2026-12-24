@@ -2,74 +2,106 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { makeBackup, restoreBackup } from '../backup';
 import { messageOf, useLogbook } from '../logbook';
-import { isoDate, parseDate, showDate } from '../model';
+import { backupDue, isoDate, parseDate, showDate, type LastBackup } from '../model';
 import { store } from '../platform/store';
 import { useTheme } from '../theme';
-import { Banner, Button, Divider, Section, T, useAsk } from '../ui';
+import { Banner, Button, Divider, Row, Section, T, useAsk } from '../ui';
 
 const KEY = 'cathlog-last-backup';
-const last = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-const mark = () => { try { localStorage.setItem(KEY, isoDate(new Date())); } catch { /* only a reminder */ } };
+function last(): LastBackup | null {
+  try {
+    const v = localStorage.getItem(KEY);
+    if (!v) return null;
+    // versions before 1.7 kept only the date
+    return v.startsWith('{') ? JSON.parse(v) as LastBackup : { at: parseDate(v).toISOString(), cases: 0 };
+  } catch { return null; }
+}
+const mark = (v: LastBackup) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* only a reminder */ } };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** On the phone the name never changes, so the new file can take the place of the old one. */
+const fileName = () => (store.backupReminder ? 'cath-logbook-backup.json' : `cath-logbook-backup-${isoDate(new Date())}.json`);
 
-export function BackupSection() {
-  const t = useTheme();
+function useBackup() {
   const ask = useAsk();
   const { cases, settings, confirmed } = useLogbook();
-  const [busy, setBusy] = useState<'make' | 'restore' | null>(null);
+  const [making, setMaking] = useState(false);
   const [step, setStep] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [when, setWhen] = useState(last);
 
   const make = async () => {
-    setBusy('make'); setError(null); setDone(null); setStep('');
+    setMaking(true); setError(null); setDone(null); setStep('');
     try {
+      const at = new Date().toISOString(); // before reading: a case saved meanwhile counts as changed since
       const b = await makeBackup(store, cases, settings, (n, all) => setStep(`${n} of ${plural(all, 'photo')}`));
       const size = b.file.size > 1e6 ? `${(b.file.size / 1e6).toFixed(1)} MB` : `${Math.ceil(b.file.size / 1e3)} KB`;
+      const old = last();
+      const advice = !store.backupReminder ? 'The file is not locked, so keep it somewhere private, such as Files.'
+        : !old ? 'Choose “Save to Files”, then a folder in iCloud Drive. If that folder already holds an older backup, restore it first: replacing it could lose its cases. The file is not locked, so keep it private.'
+          : b.cases < old.cases ? `Your last backup had ${plural(old.cases, 'case')}. If you did not delete any, do not replace the old file: restore it first.`
+            : b.unreadable ? 'Keep the old file too, because it may still hold what is missing here.'
+              : 'Choose “Save to Files”, then the same folder in iCloud Drive. If iPhone asks, tap Replace.';
       // Saving needs a fresh tap: iPhone refuses to open its share sheet after a long preparation.
       ask({
         title: 'Backup ready',
-        message: `${plural(b.cases, 'case')} and ${plural(b.photos, 'photo')}, ${size}.${b.unreadable ? ` ${plural(b.unreadable, 'photo')} could not be read and ${b.unreadable === 1 ? 'is' : 'are'} not in it.` : ''} The file is not locked, so keep it somewhere private, such as Files.`,
+        message: `${plural(b.cases, 'case')} and ${plural(b.photos, 'photo')}, ${size}.${b.unreadable ? ` ${plural(b.unreadable, 'photo')} could not be read and ${b.unreadable === 1 ? 'is' : 'are'} not in it.` : ''} ${advice}`,
         options: [{ label: 'Save backup', icon: 'export', run: () => {
-          store.saveFile(`cath-logbook-backup-${isoDate(new Date())}.json`, b.file)
-            .then((ok) => { if (ok) { mark(); setWhen(last()); setDone('Backup saved.'); } })
+          store.saveFile(fileName(), b.file)
+            .then((ok) => { if (ok) { mark({ at, cases: b.cases }); setWhen(last()); setDone('Backup saved.'); } })
             .catch((e) => setError(messageOf(e)));
         } }],
       });
     } catch (e) { setError(messageOf(e)); }
-    setBusy(null);
+    setMaking(false);
   };
+  return { make, making, step, error, setError, done, setDone, when, refresh: () => setWhen(last()) };
+}
+
+export function BackupSection() {
+  const t = useTheme();
+  const { cases, settings, confirmed } = useLogbook();
+  const { make, making, step, error, setError, done, setDone, when } = useBackup();
+  const [restoring, setRestoring] = useState(false);
+
   const restore = async () => {
     setError(null); setDone(null);
     const file = await store.pickBackup();
     if (!file) return;
-    setBusy('restore');
+    setRestoring(true);
     try {
       const r = await restoreBackup(store, file, cases, settings);
       setDone([`${plural(r.added, 'case')} added`, r.updated ? `${r.updated} updated` : '', r.skipped ? `${r.skipped} already up to date` : '', `${plural(r.photos, 'photo')} restored`, r.missingPhotos ? `${plural(r.missingPhotos, 'photo')} missing from the file` : ''].filter(Boolean).join(', ') + '.');
     } catch (e) { setError(messageOf(e)); }
-    setBusy(null);
+    setRestoring(false);
   };
   return (
     <>
       {error ? <Banner>{error}</Banner> : null}
-      <Section title="Backup" note={`One file with every case and photo. Restoring adds what is missing and never removes a case.${when ? ` Last backup from this device: ${showDate(when)}.` : ''}`}>
-        <Button icon="export" label={busy === 'make' && step ? `Preparing, ${step}` : 'Make a backup'} disabled={!cases.length || !confirmed || busy === 'restore'} busy={busy === 'make'} onPress={() => void make()} />
+      <Section title="Backup" note={`One file with every case and photo. Restoring adds what is missing and never removes a case.${store.backupReminder ? ' The app reminds you every month if anything changed. Save it to the same iCloud Drive folder each time.' : ''}`}>
+        {when ? <><Row label="Last backup" value={showDate(isoDate(new Date(when.at)))} /><Divider /></> : null}
+        <Button icon="export" label={making && step ? `Preparing, ${step}` : 'Make a backup'} disabled={!cases.length || !confirmed || restoring} busy={making} onPress={() => void make()} />
         <Divider />
-        <Button label="Restore from a backup" disabled={!confirmed || busy === 'make'} busy={busy === 'restore'} onPress={() => void restore()} />
+        <Button label="Restore from a backup" disabled={!confirmed || making} busy={restoring} onPress={() => void restore()} />
         {done ? <><Divider /><View accessibilityRole="alert" style={{ padding: 14 }}><T kind="sub" color={t.second} style={{ textAlign: 'center' }}>{done}</T></View></> : null}
       </Section>
     </>
   );
 }
 
-/** Shown where the phone holds the only copy: after three cases with no backup, then every two weeks. */
-export function BackupReminder({ count, focused }: { count: number; focused: boolean }) {
-  const [when, setWhen] = useState(last);
-  useEffect(() => { if (focused) setWhen(last()); }, [focused]);
-  if (!store.backupReminder || !count) return null;
-  const days = when ? Math.round((Date.now() - parseDate(when).getTime()) / 864e5) : null;
-  if (days == null ? count < 3 : days < 14) return null;
-  return <Banner>{`${days == null ? 'Your cases have no backup yet.' : `Your last backup was ${days} days ago.`} They exist only on this iPhone. Make a backup in Settings.`}</Banner>;
+/** Shown where the phone holds the only copy. */
+export function BackupReminder({ focused }: { focused: boolean }) {
+  const t = useTheme();
+  const { cases, confirmed } = useLogbook();
+  const { make, making, step, error, when, refresh } = useBackup();
+  useEffect(() => { if (focused) refresh(); }, [focused]);
+  if (!store.backupReminder || !confirmed || !backupDue(cases, when)) return null;
+  return (
+    <View accessibilityRole="alert" style={{ backgroundColor: t.tint, borderRadius: 14, marginHorizontal: 16, marginTop: 14, padding: 14, paddingBottom: 4 }}>
+      <T kind="headline">{when ? 'Monthly backup' : 'Make your first backup'}</T>
+      <T kind="sub" color={t.second}>{when ? `Your last backup was on ${showDate(isoDate(new Date(when.at)))}. Save a new one in place of the old file.` : 'Your cases exist only on this iPhone. Save a copy in iCloud Drive.'}</T>
+      {error ? <T kind="sub" color={t.danger}>{error}</T> : null}
+      <Button icon="export" label={making && step ? `Preparing, ${step}` : 'Back up now'} busy={making} onPress={() => void make()} />
+    </View>
+  );
 }
