@@ -145,7 +145,7 @@ export function NumberRow({ label, unit, value, onChange, limit, whole }: { labe
 export function Chip({ label, on, onPress, dot, role = 'button' }: { label: string; on: boolean; onPress: () => void; dot?: string; role?: 'button' | 'radio' | 'checkbox' }) {
   const t = useTheme();
   return (
-    <Pressable accessibilityRole={role} accessibilityState={role === 'button' ? { selected: on } : { checked: on }} onPress={onPress} hitSlop={{ top: 2, bottom: 2 }}
+    <Pressable accessibilityRole={role} {...(role === 'button' ? { 'aria-selected': on } : { 'aria-checked': on })} onPress={onPress} hitSlop={{ top: 2, bottom: 2 }}
       style={({ pressed }) => [s.chip, { backgroundColor: on ? t.on : t.fill, opacity: pressed ? 0.7 : 1 }]}>
       {dot ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: dot, borderWidth: on ? 1 : 0, borderColor: t.onText }} /> : null}
       <T kind="sub" color={on ? t.onText : t.ink} style={{ fontWeight: '500' }}>{label}</T>

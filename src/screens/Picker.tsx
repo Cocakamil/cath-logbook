@@ -10,7 +10,7 @@ const HINT: Record<string, string> = {
 };
 
 /** Procedure catalogue with search. Several can be chosen for one case. */
-export function Picker({ value, onChange, onDone, onCancel, first }: { value: string[]; onChange: (v: string[]) => void; onDone: () => void; onCancel?: () => void; first: boolean }) {
+export function Picker({ value, onChange, onDone, onCancel, first, heading = 'What was done?', optional }: { value: string[]; onChange: (v: string[]) => void; onDone: () => void; onCancel?: () => void; first: boolean; heading?: string; optional?: boolean }) {
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const [q, setQ] = useState('');
@@ -23,7 +23,7 @@ export function Picker({ value, onChange, onDone, onCancel, first }: { value: st
       <TopBar sheet title={first ? 'New case' : 'Procedures'} left={onCancel ? <Button label="Cancel" onPress={onCancel} /> : null} />
       <ScrollView contentContainerStyle={{ paddingBottom: 24, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={{ paddingHorizontal: 16, paddingTop: 16, gap: 12 }}>
-          <T kind="title" header>What was done?</T>
+          <T kind="title" header>{heading}</T>
           <SearchField value={q} onChange={setQ} placeholder="Search procedures" />
         </View>
         {groups.map((g) => (
@@ -33,7 +33,7 @@ export function Picker({ value, onChange, onDone, onCancel, first }: { value: st
               return (
                 <View key={x.id}>
                   {i ? <Divider /> : null}
-                  <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={x.name} onPress={() => toggle(x.id)}
+                  <Pressable accessibilityRole="checkbox" aria-checked={on} accessibilityLabel={x.name} onPress={() => toggle(x.id)}
                     style={({ pressed }) => [s.row, { alignItems: 'center', backgroundColor: pressed ? t.fill : on ? t.tint : 'transparent' }]}>
                     <T style={{ flex: 1, fontWeight: on ? '600' : '400' }}>{x.name}</T>
                     {on ? <Icon name="check" size={20} color={t.accent} /> : null}
@@ -47,7 +47,7 @@ export function Picker({ value, onChange, onDone, onCancel, first }: { value: st
       </ScrollView>
       <View style={{ padding: 16, paddingBottom: Math.max(16, inset.bottom), backgroundColor: t.card, borderTopWidth: 1, borderColor: t.line, gap: 8 }}>
         {value.length ? <T kind="foot" color={t.second} lines={2} style={{ textAlign: 'center' }}>{value.map(procedureName).join(', ')}</T> : null}
-        <Button kind="filled" label={first ? 'Continue' : 'Done'} disabled={!value.length} onPress={onDone} />
+        <Button kind="filled" label={first ? 'Continue' : 'Done'} disabled={!value.length && !optional} onPress={onDone} />
       </View>
     </View>
   );

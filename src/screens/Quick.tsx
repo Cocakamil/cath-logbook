@@ -4,7 +4,7 @@ import { ActivityIndicator, ScrollView, View, type ScrollViewInstance } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DateRow } from '../DateRow';
 import { messageOf, useLogbook } from '../logbook';
-import { NATIVE_VESSELS, ROLES, emptyLesion, inCatalogueOrder, isPci, newCase, nextNumber, procedureName, quickProcedures, vesselName, withNumber, type Case } from '../model';
+import { ACCESS, NATIVE_VESSELS, closureFor, ROLES, emptyLesion, inCatalogueOrder, isPci, newCase, nextNumber, presentation, procedureName, quickProcedures, vesselName, withNumber, type Case } from '../model';
 import type { Routes } from '../nav';
 import { store } from '../platform/store';
 import type { PhotoSource } from '../platform/types';
@@ -29,7 +29,7 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
   const justSaved = useRef<Case[]>([]);
   const cases = [...listed, ...justSaved.current.filter((x) => !listed.some((y) => y.id === x.id))];
   const [choices] = useState(() => quickProcedures(cases));
-  const [c, setCase] = useState<Case>(() => ({ ...newCase(settings, []), incomplete: true }));
+  const [c, setCase] = useState<Case>(() => ({ ...newCase(settings, settings.procedures), incomplete: true }));
   const [picking, setPicking] = useState(false);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState<'save' | 'photo' | null>(null);
@@ -39,6 +39,8 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
   /** An unfinished full case may already hold the single draft place: it is never overwritten. */
   const ownsDraft = useRef(false);
   const closed = useRef(false);
+  /** With default procedures the next case can be saved at once: a double tap must not save it. */
+  const savedAt = useRef(0);
   useEffect(() => { store.loadDraft().then((d) => { ownsDraft.current = !d; }).catch(() => {}); }, []);
   useEffect(() => {
     if (!touched) return;
@@ -47,7 +49,7 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
   }, [c, touched]);
 
   const set = (patch: Partial<Case>) => { setTouched(true); setCase((old) => ({ ...old, ...patch })); };
-  const setProcedures = (chosen: string[]) => set({ procedures: inCatalogueOrder(chosen) });
+  const setProcedures = (chosen: string[]) => { const procedures = inCatalogueOrder(chosen); set({ procedures, ...presentation(settings, procedures) }); };
   const clearDraft = async () => { if (ownsDraft.current) await store.saveDraft(null).catch(() => {}); };
   const cancel = () => {
     const leave = async () => {
@@ -59,20 +61,23 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
     if (!touched) return void leave();
     ask({ title: 'Discard this case?', message: 'What you entered here will be lost.', cancel: 'Keep editing', options: [{ label: 'Discard', danger: true, run: () => void leave() }] });
   };
+  /** Values this screen does not show, taken from the defaults. */
+  const hidden = { ...presentation(settings, c.procedures), closure: closureFor(settings, c.closure, c.access) };
   const save = async (another: boolean) => {
+    if (!touched && Date.now() - savedAt.current < 900) return;
     setBusy('save'); setError(null);
     closed.current = true;
     try {
-      const primary = c.procedures.includes('ppci');
       const record: Case = {
-        ...(confirmed ? withNumber(c, cases) : c), updatedAt: new Date().toISOString(), indication: primary ? 'STEMI' : null, urgency: primary ? 'Emergency' : null,
+        ...(confirmed ? withNumber(c, cases) : c), updatedAt: new Date().toISOString(), ...hidden,
         lesions: isPci(c) ? (c.lesions.length ? c.lesions : [emptyLesion()]) : [],
       };
       await store.saveCase(record);
       justSaved.current.push(record);
       await clearDraft();
       if (!another) return navigation.goBack();
-      setCase({ ...newCase(settings, []), incomplete: true, date: c.date, role: c.role, access: c.access });
+      savedAt.current = Date.now();
+      setCase({ ...newCase(settings, settings.procedures), incomplete: true, date: c.date, role: c.role, access: c.access });
       setTouched(false); setSaved((n) => n + 1);
       scroll.current?.scrollTo({ y: 0, animated: true });
     } catch (e) { setError(messageOf(e)); scroll.current?.scrollTo({ y: 0, animated: true }); }
@@ -89,7 +94,8 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
   const removePhoto = (ref: string) => ask({ title: 'Remove this photo?', options: [{ label: 'Remove photo', danger: true, run: () => { set({ photos: c.photos.filter((x) => x !== ref) }); store.deletePhoto(ref).catch(() => {}); } }] });
 
   if (picking) return <Picker first={false} value={c.procedures} onChange={setProcedures} onDone={() => setPicking(false)} />;
-  const shown = inCatalogueOrder([...choices, ...c.procedures]);
+  const shown = inCatalogueOrder([...choices, ...settings.procedures, ...c.procedures]);
+  const also = [c.hospital, c.supervision, c.supervisor && `supervisor ${c.supervisor}`, hidden.indication, hidden.urgency, c.sheath && `${c.sheath} sheath`, hidden.closure].filter(Boolean).join(', ');
   const vessels = c.lesions.map((l) => (l.vessel ? vesselName(l.vessel) : ''));
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -107,14 +113,14 @@ function Quick({ navigation }: NativeStackScreenProps<Routes, 'Quick'>) {
               onChange={(names) => set({ lesions: NATIVE_VESSELS.filter((v) => names.includes(v.name)).map((v) => c.lesions.find((l) => l.vessel === v.id) ?? { ...emptyLesion(), vessel: v.id }) })} /></> : null}
           </Section>
         </View>
-        <Section>
+        <Section note={also ? `Also saved with this case: ${also}.` : undefined}>
           <DateRow label="Date" value={c.date} onChange={(date) => set({ date })} />
           <Divider />
           <TextRow label="Case number" value={c.ref} onChange={(ref) => set({ ref })} placeholder={confirmed ? `${nextNumber(cases)} (automatic)` : 'Automatic'} />
           <Divider />
           <Choice label="Your role" options={ROLES} value={c.role} onChange={(role) => { if (role) set({ role }); }} />
           <Divider />
-          <MultiChoice label="Access" options={ACCESS_SHORT} value={c.access} onChange={(access) => set({ access })} />
+          <MultiChoice label="Access" options={ACCESS.filter((a) => ACCESS_SHORT.includes(a) || settings.access.includes(a))} value={c.access} onChange={(access) => set({ access })} />
           <Divider />
           <SwitchRow label="No complications" value={c.noComplications} onChange={(noComplications) => set({ noComplications })} />
         </Section>

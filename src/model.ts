@@ -175,8 +175,16 @@ export type Case = {
 
 export type GoalKey = string;
 export type Goal = { key: GoalKey; target: number; primaryOnly: boolean };
-export type Settings = { hospital: string; supervisor: string; role: Role; goals: Goal[]; lock: boolean };
-export const DEFAULT_SETTINGS: Settings = { hospital: '', supervisor: '', role: 'Primary operator', goals: [], lock: false };
+/** Everything but `goals` and `lock` is a value that new cases start with. */
+export type Settings = {
+  hospital: string; supervisor: string; role: Role; goals: Goal[]; lock: boolean;
+  procedures: string[]; supervision: string | null; indication: string | null; urgency: string | null;
+  access: string[]; sheath: string | null; closure: string | null;
+};
+export const DEFAULT_SETTINGS: Settings = {
+  hospital: '', supervisor: '', role: 'Primary operator', goals: [], lock: false,
+  procedures: [], supervision: null, indication: null, urgency: null, access: [], sheath: null, closure: null,
+};
 
 export const newId = () => {
   const c = globalThis.crypto as Crypto | undefined;
@@ -199,13 +207,29 @@ export const emptyLesion = (): Lesion => ({
   adjuncts: [], stents: null, diameter: null, length: null, timiPost: null, success: null,
 });
 
+/** Primary PCI is always an emergency for STEMI, whatever the person's defaults say. */
+export const presentation = (settings: Settings, procedures: string[]) =>
+  (procedures.includes('ppci') ? { indication: 'STEMI', urgency: 'Emergency' } : { indication: settings.indication, urgency: settings.urgency });
+
+/** False when a closure cannot belong to the access: a radial band without an arm artery, a plug or suture device with nothing else. */
+export function closureFits(closure: string | null, access: string[]): boolean {
+  if (!closure || !access.length) return true;
+  const arm = access.filter((a) => /radial|ulnar|brachial/i.test(a)).length;
+  if (closure === 'Radial band') return arm > 0;
+  if (closure === 'Plug device' || closure === 'Suture device') return arm < access.length;
+  return true;
+}
+/** Drops a closure that only came from the defaults once the access no longer fits it. */
+export const closureFor = (settings: Settings, closure: string | null, access: string[]) =>
+  (closure === settings.closure && !closureFits(closure, access) ? null : closure);
+
 export function newCase(settings: Settings, procedures: string[], now = new Date()): Case {
   const at = now.toISOString();
   return {
     incomplete: false, autoRef: false, id: newId(), createdAt: at, updatedAt: at, date: isoDate(now), hospital: settings.hospital, ref: '',
-    age: null, sex: null, procedures, role: settings.role, supervision: null, supervisor: settings.supervisor,
-    urgency: null, indication: procedures.includes('ppci') ? 'STEMI' : null, unstable: false,
-    access: [], sheath: null, closure: null, dominance: null, findings: {}, ef: null, lvedp: null,
+    age: null, sex: null, procedures, role: settings.role, supervision: settings.supervision, supervisor: settings.supervisor,
+    ...presentation(settings, procedures), unstable: false,
+    access: settings.access, sheath: settings.sheath, closure: settings.closure, dominance: null, findings: {}, ef: null, lvedp: null,
     measurements: [], haemo: { ra: null, paSys: null, paDia: null, paMean: null, wedge: null, output: null },
     lesions: procedures.some((x) => x === 'pci' || x === 'ppci') ? [emptyLesion()] : [], doorToWire: null, devices: {},
     contrast: null, fluoro: null, airKerma: null, dap: null, noComplications: false, complications: [], notes: '', photos: [],

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 import { messageOf, useLogbook } from '../logbook';
-import { METRICS, PROCEDURES, ROLES, isoDate, metric, missingNumbers, toCsv, type Goal, type Settings } from '../model';
+import { METRICS, PROCEDURES, isoDate, metric, missingNumbers, toCsv, type Goal, type Settings } from '../model';
 import { store } from '../platform/store';
 import { useTheme } from '../theme';
-import { Banner, Button, Choice, Divider, Icon, Row, Section, SwitchRow, T, TabPage, TextRow, TopBar, s, useAsk } from '../ui';
+import { Banner, Button, Divider, Icon, Row, Section, SwitchRow, T, TabPage, TopBar, s, useAsk } from '../ui';
 import { TextInput } from 'react-native';
 import { UpdateSection } from '../UpdateNotice';
 import { BackupSection } from './Backup';
+import { DefaultsSheet, defaultsLine } from './Defaults';
 import { SearchField } from './Picker';
 
 export function SettingsScreen() {
@@ -19,6 +20,7 @@ export function SettingsScreen() {
   const [mine, setMine] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const [goal, setGoal] = useState<Goal | 'new' | null>(null);
+  const [defaults, setDefaults] = useState(false);
   const [exporting, setExporting] = useState(false);
   const pending = useRef<Settings | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -63,12 +65,8 @@ export function SettingsScreen() {
   return (
     <TabPage title="Settings">
       {error ? <Banner>{error}</Banner> : null}
-      <Section title="Defaults for new cases">
-        <TextRow label="Hospital" value={mine.hospital} onChange={(hospital) => change({ hospital })} placeholder="Name" />
-        <Divider />
-        <TextRow label="Supervisor" value={mine.supervisor} onChange={(supervisor) => change({ supervisor })} placeholder="Name" />
-        <Divider />
-        <Choice label="Role" options={ROLES} value={mine.role} onChange={(role) => { if (role) change({ role }); }} />
+      <Section title="New cases" note="What a new case and Quick add start with. You can still change it in every case.">
+        <Row label="My default selections" sub={defaultsLine(mine)} onPress={() => setDefaults(true)} />
       </Section>
       {unnumbered.size || numbering ? (
         <Section title="Case numbers" note="Numbers follow the order in which you added the cases. Codes you typed stay as they are.">
@@ -87,6 +85,7 @@ export function SettingsScreen() {
       <Section title="Privacy" note={store.persistent ? store.place : 'Saving is not available in this view.'}>
         {store.canLock ? <SwitchRow label="Lock with Face ID" sub="Or your iPhone passcode" value={mine.lock} onChange={(v) => void toggleLock(v)} /> : <Row label="Follow your hospital's rules before you store patient photos here." />}
       </Section>
+      {defaults ? <DefaultsSheet value={mine} change={change} error={error} close={() => setDefaults(false)} /> : null}
       {goal ? <GoalSheet goal={goal === 'new' ? null : goal} taken={mine.goals.map((g) => g.key)} close={() => setGoal(null)}
         save={(g) => { change({ goals: goal === 'new' ? [...mine.goals, g] : mine.goals.map((x) => (x.key === g.key ? g : x)) }); setGoal(null); }}
         remove={() => { if (goal !== 'new') change({ goals: mine.goals.filter((x) => x.key !== goal.key) }); setGoal(null); }} /> : null}

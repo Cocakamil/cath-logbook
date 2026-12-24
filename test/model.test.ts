@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SETTINGS, PROCEDURES, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, presentation, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -104,4 +104,17 @@ test('quick choices: always eight, own procedures first in line', () => {
 test('older records open with missing fields filled', () => {
   const c = normaliseCase({ id: 'x', date: '2025-01-01', procedures: ['rhc'], haemo: { ra: 4 } as Case['haemo'] });
   assert.equal(c.haemo.ra, 4); assert.equal(c.haemo.wedge, null); assert.deepEqual(c.photos, []); assert.equal(c.incomplete, false);
+});
+
+test('new cases start with the chosen defaults', () => {
+  const mine = { ...DEFAULT_SETTINGS, procedures: ['cag'], access: ['Right radial'], sheath: '6F', closure: 'Radial band', indication: 'NSTEMI', urgency: 'Urgent', supervision: 'Independent' };
+  const c = newCase(mine, mine.procedures);
+  assert.deepEqual([c.procedures, c.access, c.sheath, c.closure, c.indication, c.urgency, c.supervision], [['cag'], ['Right radial'], '6F', 'Radial band', 'NSTEMI', 'Urgent', 'Independent']);
+  assert.deepEqual(presentation(mine, ['ppci']), { indication: 'STEMI', urgency: 'Emergency' });
+  assert.equal(closureFor(mine, 'Radial band', ['Right femoral artery']), null);
+  assert.equal(closureFor(mine, 'Radial band', ['Left radial']), 'Radial band');
+  assert.equal(closureFor(mine, 'Plug device', ['Right radial']), 'Plug device'); // chosen by hand: never removed
+  assert.ok(closureFits('Plug device', ['Right radial', 'Right femoral artery']) && !closureFits('Suture device', ['Right radial']));
+  // defaults never reach a stored case
+  assert.equal(normaliseCase({ id: 'x' }).urgency, null);
 });

@@ -8,7 +8,7 @@ import { messageOf, useLogbook } from '../logbook';
 import {
   ACCESS, ADJUNCTS, ALL_VESSELS, CLOSURE, COMPLICATIONS, DOMINANCE, GRAFT_VESSELS, INDICATIONS, LESION_FEATURES, LESION_TYPES,
   NATIVE_VESSELS, PRESSURE_TESTS, ROLES, SEVERITY, SEXES, SHEATHS, SUPERVISION, TIMI, TREATMENTS, URGENCY,
-  diseaseSummary, emptyLesion, inCatalogueOrder, isAngio, isPci, meanPA, needsDevice, newCase, newId, outOfRange, procedureName, pvr, vesselName,
+  diseaseSummary, emptyLesion, inCatalogueOrder, isAngio, isPci, meanPA, needsDevice, newCase, newId, outOfRange, presentation, closureFor, procedureName, pvr, vesselName,
   withNumber, type Case, type Lesion, type Measurement, type Severity, type VesselId,
 } from '../model';
 import type { Routes } from '../nav';
@@ -24,7 +24,8 @@ export function EditScreen(props: Props) {
   return <AskProvider><Loader {...props} /></AskProvider>;
 }
 
-type Start = { value: Case; isNew: boolean; added: string[]; removed: string[] };
+/** `pick` opens the procedure list first, with the default procedures already ticked. */
+type Start = { value: Case; isNew: boolean; added: string[]; removed: string[]; pick?: boolean };
 function Loader(props: Props) {
   const { cases, settings } = useLogbook();
   const t = useTheme();
@@ -32,10 +33,10 @@ function Loader(props: Props) {
   const [start, setStart] = useState<Start | null>(() => {
     if (resume) return null;
     if (id) { const c = cases.find((x) => x.id === id); return c ? { value: c, isNew: false, added: [], removed: [] } : null; }
-    const fresh = newCase(settings, []);
+    const fresh = newCase(settings, settings.procedures);
     const src = copyOf ? cases.find((x) => x.id === copyOf) : null;
-    if (!src) return { value: fresh, isNew: true, added: [], removed: [] };
-    return { value: { ...fresh, hospital: src.hospital, supervisor: src.supervisor, supervision: src.supervision, role: src.role, procedures: src.procedures, access: src.access, sheath: src.sheath, closure: src.closure, lesions: isPci(src) ? [emptyLesion()] : [] }, isNew: true, added: [], removed: [] };
+    if (!src) return { value: fresh, isNew: true, added: [], removed: [], pick: true };
+    return { value: { ...fresh, ...presentation(settings, src.procedures), hospital: src.hospital, supervisor: src.supervisor, supervision: src.supervision, role: src.role, procedures: src.procedures, access: src.access, sheath: src.sheath, closure: src.closure, lesions: isPci(src) ? [emptyLesion()] : [] }, isNew: true, added: [], removed: [] };
   });
   useEffect(() => {
     if (resume) store.loadDraft().then((d) => (d ? setStart(d) : props.navigation.goBack())).catch(() => props.navigation.goBack());
@@ -45,15 +46,15 @@ function Loader(props: Props) {
 }
 
 function Form({ navigation, start }: Props & { start: Start }) {
-  const { cases, confirmed } = useLogbook();
+  const { cases, confirmed, settings } = useLogbook();
   const t = useTheme();
   const ask = useAsk();
   const inset = useSafeAreaInsets();
   const [c, setCase] = useState(start.value);
   const [added, setAdded] = useState(start.added);
   const [removed, setRemoved] = useState(start.removed);
-  const [picking, setPicking] = useState(start.value.procedures.length === 0);
-  const [first, setFirst] = useState(start.value.procedures.length === 0);
+  const [picking, setPicking] = useState(!!start.pick || !start.value.procedures.length);
+  const [first, setFirst] = useState(picking);
   const [vessel, setVessel] = useState<VesselId | null>(null);
   const [later, setLater] = useState(false);
   const [busy, setBusy] = useState<'save' | 'photo' | null>(null);
@@ -86,7 +87,10 @@ function Form({ navigation, start }: Props & { start: Start }) {
   const pickProcedures = (chosen: string[]) => {
     const procedures = inCatalogueOrder(chosen); // catalogue order, so angiography reads before PCI
     const pci = procedures.includes('pci') || procedures.includes('ppci');
-    set({ procedures, lesions: pci && !c.lesions.length ? [emptyLesion()] : c.lesions, indication: procedures.includes('ppci') && !c.indication ? 'STEMI' : c.indication, urgency: procedures.includes('ppci') && !c.urgency ? 'Emergency' : c.urgency });
+    const lesions = pci && !c.lesions.length ? [emptyLesion()] : c.lesions;
+    // While a new case is being set up nobody has chosen these two yet, so they follow the procedures and the defaults.
+    if (first) return set({ procedures, lesions, ...presentation(settings, procedures) });
+    set({ procedures, lesions, indication: procedures.includes('ppci') && !c.indication ? 'STEMI' : c.indication, urgency: procedures.includes('ppci') && !c.urgency ? 'Emergency' : c.urgency });
   };
   const problems = (): string[] => {
     const bad: string[] = [];
@@ -186,7 +190,7 @@ function Form({ navigation, start }: Props & { start: Start }) {
         </Section>
 
         <Section title="Access">
-          <MultiChoice label="Access site" options={ACCESS} value={c.access} onChange={(access) => set({ access })} />
+          <MultiChoice label="Access site" options={ACCESS} value={c.access} onChange={(access) => set({ access, closure: start.isNew ? closureFor(settings, c.closure, access) : c.closure })} />
           <Divider />
           <Choice label="Largest sheath" options={SHEATHS} value={c.sheath} onChange={(sheath) => set({ sheath })} />
           <Divider />
