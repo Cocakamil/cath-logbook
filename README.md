@@ -18,7 +18,7 @@ Records move between the first two with a backup file (Settings, Backup).
 
 1. Raise `version` in `app.json`.
 2. `npm run typecheck && npm test && npm run phone`
-3. Commit `docs/` with the source and push to `main`. Phones offer the update the next time they are opened with internet.
+3. `npm run phone` writes the site to `docs/` and copies it to the top folder, so GitHub Pages works with either folder setting. Commit both with the source and push to `main`. Phones offer the update the next time they are opened with internet.
 
 Never rename the `cath-logbook` database or change its address: phones would open an empty logbook. Records gain fields only through `normaliseCase`.
 

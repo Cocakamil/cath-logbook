@@ -1,4 +1,4 @@
-// Writes docs/: the static files for the Home Screen app. They hold the app only, never a case.
+// Writes docs/ and the same files at the top of the repository: the static files for the Home Screen app. They hold the app only, never a case.
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 const dir = 'dist-phone/_expo/static/js/web/';
@@ -65,4 +65,6 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(caches.open(CACHE).then((c) => c.match(wanted, { ignoreSearch: true })).then((hit) => hit ?? fetch(e.request)));
 });
 `);
-console.log('docs/', version);
+// GitHub Pages can serve either docs/ or the top folder. The same files in both keep one address working whichever is chosen.
+for (const f of readdirSync('docs')) copyFileSync('docs/' + f, f);
+console.log('docs/ and top folder', version);
