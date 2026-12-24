@@ -7,6 +7,7 @@ import { BRAND, SERIF, useTheme } from '../theme';
 import { Button, Chip, Divider, Row, Section, T, TabPage } from '../ui';
 import { canReport } from '../pdf';
 import { ReportSheet } from './Report';
+import { TrendsSheet } from './Trends';
 
 const PERIODS: [Period, string][] = [['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months']];
 
@@ -15,6 +16,7 @@ export function SummaryScreen() {
   const { cases, settings } = useLogbook();
   const [period, setPeriod] = useState<Period>('all');
   const [report, setReport] = useState(false);
+  const [trends, setTrends] = useState(false);
   const own = cases.filter((c) => inPeriod(c, period));
   const followed = STAGES.map((x) => ({ ...x, ...followUpTotals(own, x.id) })).filter((x) => x.recorded);
   const months = monthly(cases);
@@ -50,7 +52,11 @@ export function SummaryScreen() {
         </View>
       </View>
 
-      {canReport ? <View style={{ marginHorizontal: 16, marginTop: 12 }}><Button kind="tinted" icon="export" label="PDF report" onPress={() => setReport(true)} /></View> : null}
+      <View style={{ flexDirection: 'row', gap: 10, marginHorizontal: 16, marginTop: 12 }}>
+        <View style={{ flex: 1 }}><Button kind="tinted" icon="chart" label="Trends" onPress={() => setTrends(true)} /></View>
+        {canReport ? <View style={{ flex: 1 }}><Button kind="tinted" icon="export" label="PDF report" onPress={() => setReport(true)} /></View> : null}
+      </View>
+      {trends ? <TrendsSheet close={() => setTrends(false)} /> : null}
       {report ? <ReportSheet close={() => setReport(false)} /> : null}
 
       {settings.goals.length ? (

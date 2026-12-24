@@ -488,6 +488,29 @@ export function monthly(cases: Case[], now = new Date()) {
   });
 }
 
+export type Trend = { key: string; name: string; unit: string; share: boolean; of: (c: Case) => number | null };
+const yes = (v: boolean) => (v ? 1 : 0);
+export const TRENDS: Trend[] = [
+  { key: 'complications', name: 'Complications', unit: '%', share: true, of: (c) => (c.noComplications || c.complications.length ? yes(c.complications.length > 0) : null) },
+  { key: 'success', name: 'PCI success', unit: '%', share: true, of: (c) => { const l = isPci(c) ? c.lesions.filter((x) => x.success != null) : []; return l.length ? yes(l.every((x) => x.success)) : null; } },
+  { key: 'contrast', name: 'Contrast', unit: 'ml', share: false, of: (c) => c.contrast },
+  { key: 'fluoro', name: 'Fluoroscopy', unit: 'min', share: false, of: (c) => c.fluoro },
+  { key: 'airKerma', name: 'Radiation', unit: 'mGy', share: false, of: (c) => c.airKerma },
+  { key: 'radial', name: 'Radial access', unit: '%', share: true, of: (c) => ((isAngio(c) || isPci(c)) && c.access.length ? yes(isRadial(c)) : null) },
+  { key: 'door', name: 'Door to wire', unit: 'min', share: false, of: (c) => (c.procedures.includes('ppci') ? c.doorToWire : null) },
+];
+/** One value a month for a year, and the last three months beside the nine before. Shares are percentages, the rest medians. */
+export function trendOf(cases: Case[], m: Trend, now = new Date()) {
+  const sum = (own: Case[]) => {
+    const xs = own.map(m.of).filter((x): x is number => x != null);
+    const value = !xs.length ? null : m.share ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) : median(xs);
+    return { n: xs.length, value };
+  };
+  const months = monthly(cases, now).map((x) => ({ ...x, ...sum(cases.filter((c) => c.date.startsWith(x.key))) }));
+  const between = (a: string, b: string) => sum(cases.filter((c) => c.date.slice(0, 7) >= a && c.date.slice(0, 7) <= b));
+  return { months, recent: between(months[9].key, months[11].key), before: between(months[0].key, months[8].key) };
+}
+
 /** The picker's PCI keywords (CTO, laser and so on) are left out: here only what was recorded may match. */
 export function searchText(c: Case): string {
   return [

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAILS, usualFields } from '../src/details.ts';
-import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, followUpDate, followUpDue, followUpTotals, wantsFollowUp, reportData, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, followUpDate, followUpDue, followUpTotals, wantsFollowUp, reportData, TRENDS, trendOf, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -200,4 +200,12 @@ test('report counts by role inside the dates and leaves patient codes out', () =
   assert.deepEqual(r.procedures.map((x) => [x.name, x.counts, x.total]), [['Coronary angiography', [1, 0, 1], 2], ['PCI', [1, 0, 0], 1]]);
   assert.deepEqual(r.quality.slice(0, 3), [['Radial access, angiography and PCI', '50% (1 of 2)'], ['Cases with a complication', '50% (1 of 2)'], ['   Haematoma', '1']]);
   assert.ok(!/SECRET|77/.test(JSON.stringify(r)));
+});
+
+test('trends: shares and medians by month', () => {
+  const now = new Date(2026, 11, 24), of = (k: string) => TRENDS.find((x) => x.key === k)!;
+  const cs = [make(['cag'], { date: '2026-12-01', contrast: 100, noComplications: true }), make(['cag'], { date: '2026-12-02', contrast: 50, complications: ['Haematoma'] }), make(['cag'], { date: '2026-02-02', contrast: 200 }), make(['cag'], { date: '2025-12-31', contrast: 900 })];
+  const a = trendOf(cs, of('contrast'), now), b = trendOf(cs, of('complications'), now);
+  assert.deepEqual([a.months[11].value, a.months[10].value, a.recent, a.before], [75, null, { n: 2, value: 75 }, { n: 1, value: 200 }]);
+  assert.deepEqual([b.months[11].value, b.before.value], [50, null]);
 });

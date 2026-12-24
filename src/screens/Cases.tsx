@@ -1,7 +1,7 @@
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLogbook } from '../logbook';
 import { diseaseSummary, followUpDue, hasGroup, isAngio, isPci, lesionLine, matches, mediaCount, parseDate, procedureName, refLabel, vesselName, type Case } from '../model';
@@ -27,6 +27,7 @@ export function CasesScreen() {
   const t = useTheme();
   const ask = useAsk();
   const inset = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const focused = useIsFocused();
   const { cases, loading, error } = useLogbook();
@@ -54,7 +55,7 @@ export function CasesScreen() {
   const head = (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
-        <View style={{ marginRight: 10 }}><Mark height={32} /></View>
+        {width >= 350 ? <View style={{ marginRight: 10 }}><Mark height={32} /></View> : null}
         <T kind="large" header lines={1} style={{ flex: 1 }}>Cases</T>
         <View style={{ marginRight: 10 }}><Button kind="tinted" icon="bolt" label="Quick add" onPress={() => nav.navigate('Quick')} /></View>
         <IconButton filled name="plus" label="Add case" onPress={add} />
