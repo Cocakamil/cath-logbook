@@ -319,7 +319,11 @@ function Form({ navigation, start }: Props & { start: Start }) {
 
 
         <Section title="Notes">
-          <TextRow multiline label="Strategy, learning points, follow-up" value={c.notes} onChange={(notes) => set({ notes })} />
+          <TextRow multiline label="Strategy and other notes" value={c.notes} onChange={(notes) => set({ notes })} />
+          <Divider />
+          <TextRow multiline label="Learning points" value={c.learning} onChange={(learning) => set({ learning })} />
+          <Divider />
+          <SwitchRow label="Star this case" sub="To find it again, for example to present it" value={c.starred} onChange={(starred) => set({ starred })} />
         </Section>
 
         <View style={{ margin: 16, marginTop: 28 }}><Button kind="filled" label="Save case" busy={busy === 'save'} disabled={busy === 'photo'} onPress={save} /></View>

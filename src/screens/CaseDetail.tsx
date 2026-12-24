@@ -9,6 +9,7 @@ import type { Routes } from '../nav';
 import { store } from '../platform/store';
 import { useTheme } from '../theme';
 import { Banner, Button, Divider, IconButton, Row, Section, T, TopBar, useAsk } from '../ui';
+import { FollowUpSection } from './FollowUp';
 import { PhotoStrip } from './Photos';
 
 type Line = [string, string | number | null | undefined, string?];
@@ -53,7 +54,7 @@ export function CaseScreen({ route, navigation }: NativeStackScreenProps<Routes,
   );
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <TopBar title={showDate(c.date)} left={back} right={<Button label="Edit" onPress={() => navigation.navigate('Edit', { id: c.id })} />} />
+      <TopBar title={showDate(c.date)} left={back} right={<><IconButton name="star" solid={c.starred} label={c.starred ? 'Remove star' : 'Star this case'} onPress={() => { store.saveCase({ ...c, starred: !c.starred, updatedAt: new Date().toISOString() }).catch((e) => setError(messageOf(e))); }} /><Button label="Edit" onPress={() => navigation.navigate('Edit', { id: c.id })} /></>} />
       <ScrollView contentContainerStyle={{ paddingBottom: inset.bottom + 32, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
         {error ? <Banner>{error}</Banner> : null}
         <View style={{ padding: 20, paddingBottom: 0, gap: 4 }}>
@@ -89,6 +90,8 @@ export function CaseScreen({ route, navigation }: NativeStackScreenProps<Routes,
         {c.procedures.includes('rhc') ? <Lines title="Right heart pressures" lines={[['Right atrium, mean', h.ra, 'mmHg'], ['Pulmonary systolic', h.paSys, 'mmHg'], ['Pulmonary diastolic', h.paDia, 'mmHg'], ['Pulmonary mean', meanPA(h), 'mmHg'], ['Wedge, mean', h.wedge, 'mmHg'], ['Cardiac output', h.output, 'L/min'], ['Vascular resistance', pvr(h), 'Wood units']]} /> : null}
         <Lines title="Contrast and radiation" lines={[['Contrast', c.contrast, 'ml'], ['Fluoroscopy', c.fluoro, 'min'], ['Air kerma', c.airKerma, 'mGy'], ['Dose area product', c.dap, 'Gy·cm²']]} />
         <Section title="Complications"><Row label={c.complications.length ? c.complications.join(', ') : c.noComplications ? 'None' : 'Not recorded'} /></Section>
+        {c.learning ? <Section title="Learning points"><T style={{ padding: 16 }}>{c.learning}</T></Section> : null}
+        <FollowUpSection c={c} />
         {c.photos.length ? null : photos}
         {c.notes ? <Section title="Notes"><T style={{ padding: 16 }}>{c.notes}</T></Section> : null}
         <View style={{ marginHorizontal: 16, marginTop: 28, gap: 8 }}>

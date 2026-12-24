@@ -172,7 +172,15 @@ export type Case = {
   details: Details;
   contrast: number | null; fluoro: number | null; airKerma: number | null; dap: number | null;
   noComplications: boolean; complications: string[]; notes: string; photos: string[];
+  learning: string; starred: boolean; followUp: FollowUp;
 };
+
+export type Stage = 'd30' | 'y1';
+export const STAGES: { id: Stage; name: string }[] = [{ id: 'd30', name: '30 days' }, { id: 'y1', name: '1 year' }];
+export const OUTCOMES = ['No events', 'Repeat procedure', 'Readmission', 'Myocardial infarction', 'Stroke', 'Bleeding', 'Death', 'Could not be reached'];
+export type Seen = { date: string; outcomes: string[]; notes: string };
+/** `on` is null until the person decides: then the kind of procedure does. */
+export type FollowUp = { on: boolean | null; d30: Seen | null; y1: Seen | null };
 
 export type GoalKey = string;
 export type Goal = { key: GoalKey; target: number; primaryOnly: boolean };
@@ -183,13 +191,15 @@ export type Settings = {
   access: string[]; sheath: string | null; closure: string | null;
   /** usual choices for one procedure; they win over the ones above */
   byProcedure: Record<string, Usual>; sex: string | null; dominance: string | null;
+  /** as printed on the report */
+  operator: string; position: string;
 };
 export type Usual = Partial<Pick<Case, 'role' | 'supervision' | 'indication' | 'urgency' | 'access' | 'sheath' | 'closure' | 'sex' | 'dominance'>> & { details?: Record<string, Value>; lesion?: UsualLesion };
 /** What the lesions of a PCI usually have in common. The vessel and the measurements belong to the patient. */
 export type UsualLesion = Partial<Pick<Lesion, 'type' | 'features' | 'treatment' | 'adjuncts' | 'timiPre' | 'timiPost' | 'success'>>;
 export const DEFAULT_SETTINGS: Settings = {
   hospital: '', supervisor: '', role: 'Primary operator', goals: [], lock: false,
-  procedures: [], supervision: null, indication: null, urgency: null, access: [], sheath: null, closure: null, byProcedure: {}, sex: null, dominance: null,
+  procedures: [], supervision: null, indication: null, urgency: null, access: [], sheath: null, closure: null, byProcedure: {}, sex: null, dominance: null, operator: '', position: '',
 };
 
 export const newId = () => {
@@ -291,13 +301,14 @@ export function newCase(settings: Settings, procedures: string[], now = new Date
     measurements: [], haemo: { ra: null, paSys: null, paDia: null, paMean: null, wedge: null, output: null },
     lesions: procedures.some((x) => x === 'pci' || x === 'ppci') ? [usualLesion(settings, procedures)] : [], doorToWire: null, devices: {},
     contrast: null, fluoro: null, airKerma: null, dap: null, noComplications: false, complications: [], notes: '', photos: [],
+    learning: '', starred: false, followUp: { on: null, d30: null, y1: null },
   };
 }
 
 /** Fills fields a stored case may lack, so older entries keep opening after the form grows. */
 export function normaliseCase(raw: Partial<Case> & { id: string }): Case {
   const base = newCase(DEFAULT_SETTINGS, []);
-  return { ...base, ...raw, haemo: { ...base.haemo, ...(raw.haemo ?? {}) } };
+  return { ...base, ...raw, haemo: { ...base.haemo, ...(raw.haemo ?? {}) }, followUp: { ...base.followUp, ...(raw.followUp ?? {}) } };
 }
 
 /** Accepts "3.5" and "3,5". Returns null when the text is not a number. */
@@ -418,6 +429,30 @@ export function goalCount(cases: Case[], g: Goal): number {
   return cases.filter((c) => m.test(c) && (!g.primaryOnly || c.role === 'Primary operator')).length;
 }
 
+/** Interventions are followed up unless the person says otherwise; diagnostic cases are not. */
+export const wantsFollowUp = (c: Case) => c.followUp.on
+  ?? c.procedures.some((x) => x !== 'periphangio' && ['pci', 'valve', 'structural', 'vascular'].includes(groupOf(x) ?? ''));
+export function followUpDate(c: Case, stage: Stage): string {
+  const d = parseDate(c.date);
+  if (stage === 'd30') return isoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 30));
+  const last = new Date(d.getFullYear() + 1, d.getMonth() + 1, 0).getDate();
+  return isoDate(new Date(d.getFullYear() + 1, d.getMonth(), Math.min(d.getDate(), last)));
+}
+const died = (c: Case) => [c.followUp.d30, c.followUp.y1].some((x) => x?.outcomes.includes('Death')) || c.complications.includes('Death');
+/** The follow-up now due, or null. An old case typed in later does not ask for a date that had already passed. */
+export function followUpDue(c: Case, now = new Date()): Stage | null {
+  if (!wantsFollowUp(c) || died(c)) return null;
+  const today = isoDate(now), added = isoDate(new Date(c.createdAt));
+  const open = (s: Stage) => !c.followUp[s] && followUpDate(c, s) <= today && followUpDate(c, s) >= added;
+  if (open('y1')) return 'y1';
+  return open('d30') && !c.followUp.y1 ? 'd30' : null;
+}
+/** Outcomes at one stage: how many were recorded, and how often each outcome was. */
+export function followUpTotals(cases: Case[], stage: Stage) {
+  const seen = cases.map((c) => c.followUp[stage]).filter((x): x is Seen => !!x);
+  return { recorded: seen.length, outcomes: OUTCOMES.map((name): [string, number] => [name, seen.filter((x) => x.outcomes.includes(name)).length]).filter(([, n]) => n) };
+}
+
 /** The last backup made on this device. */
 export type LastBackup = { at: string; cases: number };
 /** One calendar month later, kept inside the shorter month: 31 January gives 28 or 29 February. */
@@ -456,7 +491,7 @@ export function monthly(cases: Case[], now = new Date()) {
 /** The picker's PCI keywords (CTO, laser and so on) are left out: here only what was recorded may match. */
 export function searchText(c: Case): string {
   return [
-    refLabel(c), c.fileCode, c.hospital, c.supervisor, c.indication, c.notes, c.role, c.urgency, ...c.access, ...c.complications,
+    refLabel(c), c.fileCode, c.hospital, c.supervisor, c.indication, c.notes, c.learning, c.role, c.urgency, ...c.access, ...c.complications,
     ...c.procedures.flatMap((x) => [procedureName(x), x === 'pci' ? '' : byId.get(x)?.also]),
     ...c.lesions.flatMap((l) => [l.vessel ? vesselName(l.vessel) : '', l.treatment, ...l.features, ...l.adjuncts]),
     ...Object.values(c.devices), ...c.procedures.flatMap((x) => detailLines(c, x).map(([, v]) => v)),
@@ -474,6 +509,39 @@ export function lesionLine(l: Lesion): string {
     l.timiPre || l.timiPost ? `TIMI ${l.timiPre ?? '?'} to ${l.timiPost ?? '?'}` : '',
     l.success === true ? 'successful' : l.success === false ? 'not successful' : ''].filter(Boolean).join(', ');
 }
+
+export type RoleRow = { name: string; counts: number[]; total: number };
+/** Everything the printed report says. It never holds a file code, an age or a code the person typed. */
+export function reportData(all: Case[], from: string, to: string) {
+  const cases = all.filter((c) => c.date >= from && c.date <= to).sort((a, b) => a.date.localeCompare(b.date) || byAdded(a, b));
+  const row = (name: string, test: (c: Case) => boolean): RoleRow => {
+    const own = cases.filter(test);
+    return { name, counts: ROLES.map((r) => own.filter((c) => c.role === r).length), total: own.length };
+  };
+  const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 1000) / 10}% (${n} of ${of})` : 'Not recorded');
+  const arterial = cases.filter((c) => (isAngio(c) || isPci(c)) && c.access.length);
+  const judged = cases.filter((c) => c.noComplications || c.complications.length);
+  const bad = judged.filter((c) => c.complications.length);
+  const named = new Map<string, number>();
+  for (const c of bad) for (const x of c.complications) named.set(x, (named.get(x) ?? 0) + 1);
+  const mid = (label: string, v: number | null, unit: string): [string, string][] => (v == null ? [] : [[label, `${v} ${unit}`]]);
+  const quality: [string, string][] = [
+    ['Radial access, angiography and PCI', share(arterial.filter(isRadial).length, arterial.length)],
+    ['Cases with a complication', share(bad.length, judged.length)],
+    ...[...named].sort((a, b) => b[1] - a[1]).map(([k, n]): [string, string] => [`   ${k}`, String(n)]),
+    ...STAGES.flatMap((s) => { const f = followUpTotals(cases, s.id); return f.recorded ? [[`Follow-up at ${s.name}, ${f.recorded} recorded`, f.outcomes.map(([k, n]) => `${k} ${n}`).join(', ')] as [string, string]] : []; }),
+    ...mid('Median contrast', median(cases.map((c) => c.contrast)), 'ml'), ...mid('Median fluoroscopy', median(cases.map((c) => c.fluoro)), 'min'), ...mid('Median air kerma', median(cases.map((c) => c.airKerma)), 'mGy'),
+  ];
+  return {
+    total: row('All cases', () => true), incomplete: cases.filter((c) => c.incomplete).length,
+    supervision: SUPERVISION.map((x): [string, number] => [x, cases.filter((c) => c.supervision === x).length]).filter(([, n]) => n),
+    procedures: PROCEDURES.map((x) => row(x.name, (c) => c.procedures.includes(x.id))).filter((r) => r.total),
+    categories: METRICS.map((m) => row(m.name, m.test)).filter((r) => r.total),
+    quality,
+    list: cases.map((c) => ({ number: c.autoRef ? c.ref : '', date: showDate(c.date), procedures: c.procedures.map(procedureName).join(', '), role: c.role, supervision: c.supervision ?? '' })),
+  };
+}
+export type Report = ReturnType<typeof reportData>;
 
 /** Quotes a CSV cell and disarms text a spreadsheet would run as a formula. */
 export function csvCell(v: unknown): string {
@@ -498,7 +566,8 @@ export function toCsv(cases: Case[]): string {
     ['Lesion details', (c) => (isPci(c) ? c.lesions.map((l) => `${l.vessel ? vesselName(l.vessel) : 'Vessel not set'}: ${lesionLine(l)}`).join(' | ') : null)],
     ['Door to wire min', (c) => c.doorToWire], ['Procedure details', (c) => c.procedures.map((x) => [x, detailLines(c, x)] as const).filter(([, l]) => l.length).map(([x, l]) => `${procedureName(x)}: ${l.map(([k, v]) => `${k} ${v}`).join(', ')}`).join(' | ')],
     ['Contrast ml', (c) => c.contrast], ['Fluoroscopy min', (c) => c.fluoro], ['Air kerma mGy', (c) => c.airKerma], ['DAP Gy cm2', (c) => c.dap],
-    ['Complications', (c) => (c.complications.length ? c.complications.join('; ') : c.noComplications ? 'None' : null)], ['Notes', (c) => c.notes], ['Photos', (c) => c.photos.filter((r) => !isVideo(r)).length], ['Videos', (c) => c.photos.filter(isVideo).length], ['Details complete', (c) => (c.incomplete ? 'No' : 'Yes')],
+    ['Complications', (c) => (c.complications.length ? c.complications.join('; ') : c.noComplications ? 'None' : null)], ['Notes', (c) => c.notes], ['Learning points', (c) => c.learning], ['Starred', (c) => (c.starred ? 'Yes' : 'No')],
+    ...STAGES.flatMap((s): [string, (c: Case) => unknown][] => [[`Follow-up at ${s.name}`, (c) => c.followUp[s.id]?.outcomes.join('; ')], [`Follow-up notes at ${s.name}`, (c) => c.followUp[s.id]?.notes]]), ['Photos', (c) => c.photos.filter((r) => !isVideo(r)).length], ['Videos', (c) => c.photos.filter(isVideo).length], ['Details complete', (c) => (c.incomplete ? 'No' : 'Yes')],
   ];
   const rows = [...cases].sort((a, b) => a.date.localeCompare(b.date));
   return '\uFEFF' + [cols.map(([h]) => csvCell(h)).join(','), ...rows.map((c) => cols.map(([, f]) => csvCell(f(c))).join(','))].join('\r\n') + '\r\n';

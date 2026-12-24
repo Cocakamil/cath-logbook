@@ -139,7 +139,7 @@ export const phoneStore: Store = {
     if (u) { URL.revokeObjectURL(u); urls.delete(ref); }
   },
   async saveFile(filename, data) {
-    const type = filename.endsWith('.csv') ? 'text/csv' : 'application/json';
+    const type = filename.endsWith('.csv') ? 'text/csv' : filename.endsWith('.pdf') ? 'application/pdf' : 'application/json';
     const file = new File([data], filename, { type });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return true; } catch (e) {

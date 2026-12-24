@@ -18,6 +18,7 @@ const PATHS = {
   check: 'M4 12.5l5.5 5.5L20 6.5',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   video: 'M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5z',
+  star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z',
   play: 'M7 4.5v15l12-7.5z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
@@ -25,9 +26,9 @@ const PATHS = {
   export: 'M12 15V3M7.5 7.5L12 3l4.5 4.5M5 12v8h14v-8',
 } as const;
 export type IconName = keyof typeof PATHS;
-export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
+export function Icon({ name, size = 22, color, solid }: { name: IconName; size?: number; color: string; solid?: boolean }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={solid ? color : 'none'} stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
       <Path d={PATHS[name]} />
     </Svg>
   );
@@ -79,12 +80,12 @@ export function Button({ label, onPress, icon, kind = 'plain', disabled, busy }:
     </Pressable>
   );
 }
-export function IconButton({ name, label, onPress, color, filled }: { name: IconName; label: string; onPress: () => void; color?: string; filled?: boolean }) {
+export function IconButton({ name, label, onPress, color, filled, solid }: { name: IconName; label: string; onPress: () => void; color?: string; filled?: boolean; solid?: boolean }) {
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
       style={({ pressed }) => [s.iconButton, { opacity: pressed ? 0.5 : 1, backgroundColor: filled ? t.accent : 'transparent' }]}>
-      <Icon name={name} color={color ?? (filled ? t.onAccent : t.accent)} />
+      <Icon name={name} solid={solid} color={color ?? (filled ? t.onAccent : t.accent)} />
     </Pressable>
   );
 }

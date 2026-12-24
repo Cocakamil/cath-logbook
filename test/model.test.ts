@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAILS, usualFields } from '../src/details.ts';
-import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, followUpDate, followUpDue, followUpTotals, wantsFollowUp, reportData, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -173,4 +173,31 @@ test('own fields are shown, searched, exported and checked', () => {
   assert.deepEqual(oddDetails({ ...c, details: { pericardio: { volume: 45000 } } }), ['fluid removed']);
   assert.deepEqual(accessFor(['pericardio'], c.access), ['Right femoral artery']); // a saved value is never hidden
   assert.deepEqual(normaliseCase({ id: 'x' }).details, {});
+});
+
+test('follow-up is due on its date, once, and only where it makes sense', () => {
+  const at = (date: string, patch: Partial<Case> = {}) => make(['pci'], { date, createdAt: new Date(2026, 0, 15, 9).toISOString(), ...patch });
+  const seen = (...outcomes: string[]) => ({ date: '2026-02-14', outcomes, notes: '' });
+  const c = at('2026-01-15');
+  assert.deepEqual([followUpDate(c, 'd30'), followUpDate(c, 'y1'), followUpDate(at('2024-02-29'), 'y1')], ['2026-02-14', '2027-01-15', '2025-02-28']);
+  assert.deepEqual([followUpDue(c, new Date(2026, 1, 13)), followUpDue(c, new Date(2026, 1, 14)), followUpDue(c, new Date(2027, 0, 15))], [null, 'd30', 'y1']);
+  assert.equal(followUpDue({ ...c, followUp: { on: null, d30: seen('No events'), y1: null } }, new Date(2026, 5, 1)), null);
+  assert.equal(followUpDue({ ...c, followUp: { on: null, d30: seen('Death'), y1: null } }, new Date(2027, 5, 1)), null);
+  assert.equal(followUpDue({ ...c, followUp: { on: false, d30: null, y1: null } }, new Date(2027, 5, 1)), null);
+  assert.equal(followUpDue(at('2024-03-01'), new Date(2026, 5, 1)), null); // typed in later: both dates had passed
+  assert.ok(!wantsFollowUp(make(['cag'])) && wantsFollowUp(make(['cag', 'pci'])) && !wantsFollowUp(make(['periphangio'])));
+  assert.deepEqual(followUpTotals([{ ...c, followUp: { on: null, d30: seen('Stroke', 'Readmission'), y1: null } }, c], 'd30'), { recorded: 1, outcomes: [['Readmission', 1], ['Stroke', 1]] });
+  assert.deepEqual(normaliseCase({ id: 'x' }).followUp, { on: null, d30: null, y1: null });
+});
+
+test('report counts by role inside the dates and leaves patient codes out', () => {
+  const r = reportData([
+    make(['cag', 'pci'], { date: '2026-03-01', ref: '1', autoRef: true, role: 'Primary operator', access: ['Right radial'], noComplications: true, fileCode: 'SECRET1' }),
+    make(['cag'], { date: '2026-03-31', ref: 'SECRET2', role: 'Observer', access: ['Right femoral artery'], complications: ['Haematoma'], age: 77 }),
+    make(['tavi'], { date: '2026-04-01' }),
+  ], '2026-03-01', '2026-03-31');
+  assert.deepEqual([r.total.total, r.total.counts], [2, [1, 0, 1]]);
+  assert.deepEqual(r.procedures.map((x) => [x.name, x.counts, x.total]), [['Coronary angiography', [1, 0, 1], 2], ['PCI', [1, 0, 0], 1]]);
+  assert.deepEqual(r.quality.slice(0, 3), [['Radial access, angiography and PCI', '50% (1 of 2)'], ['Cases with a complication', '50% (1 of 2)'], ['   Haematoma', '1']]);
+  assert.ok(!/SECRET|77/.test(JSON.stringify(r)));
 });

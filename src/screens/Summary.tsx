@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useLogbook } from '../logbook';
-import { METRICS, PROCEDURES, ROLES, goalCount, inPeriod, isAngio, isPci, isRadial, median, metric, monthly, type Period } from '../model';
+import { METRICS, PROCEDURES, ROLES, STAGES, followUpTotals, goalCount, inPeriod, isAngio, isPci, isRadial, median, metric, monthly, type Period } from '../model';
 import { Mark } from '../Mark';
 import { BRAND, SERIF, useTheme } from '../theme';
-import { Chip, Divider, Row, Section, T, TabPage } from '../ui';
+import { Button, Chip, Divider, Row, Section, T, TabPage } from '../ui';
+import { canReport } from '../pdf';
+import { ReportSheet } from './Report';
 
 const PERIODS: [Period, string][] = [['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months']];
 
@@ -12,7 +14,9 @@ export function SummaryScreen() {
   const t = useTheme();
   const { cases, settings } = useLogbook();
   const [period, setPeriod] = useState<Period>('all');
+  const [report, setReport] = useState(false);
   const own = cases.filter((c) => inPeriod(c, period));
+  const followed = STAGES.map((x) => ({ ...x, ...followUpTotals(own, x.id) })).filter((x) => x.recorded);
   const months = monthly(cases);
   const top = Math.max(1, ...months.map((m) => m.count));
   const arterial = own.filter((c) => (isAngio(c) || isPci(c)) && c.access.length);
@@ -45,6 +49,9 @@ export function SummaryScreen() {
           {ROLES.map((r) => <View key={r} style={{ flex: 1 }}><T kind="title" color={BRAND.cream}>{String(own.filter((c) => c.role === r).length)}</T><T kind="foot" color={BRAND.sand}>{r}</T></View>)}
         </View>
       </View>
+
+      {canReport ? <View style={{ marginHorizontal: 16, marginTop: 12 }}><Button kind="tinted" icon="export" label="PDF report" onPress={() => setReport(true)} /></View> : null}
+      {report ? <ReportSheet close={() => setReport(false)} /> : null}
 
       {settings.goals.length ? (
         <Section title="Targets" note="Targets count every case in the logbook, not only the period above.">
@@ -88,6 +95,7 @@ export function SummaryScreen() {
         <Row label="Complications" value={judged.length ? `${Math.round((complicated / judged.length) * 1000) / 10}% (${complicated} of ${judged.length})` : 'Not recorded'} />
       </Section>
 
+      {followed.map((x) => <Section key={x.id} title={`Follow-up at ${x.name}`} note={`${x.recorded} recorded. One patient can have several outcomes.`}>{x.outcomes.map(([k, n], i) => <View key={k}>{i ? <Divider /> : null}<Row label={k} value={String(n)} /></View>)}</Section>)}
       {typical.length ? <Section title="Median values">{typical.map(([a, v], i) => <View key={a}>{i ? <Divider /> : null}<Row label={a} value={v} /></View>)}</Section> : null}
       {procs.length ? <Section title="By procedure">{procs.map((x, i) => <View key={x.id}>{i ? <Divider /> : null}<Row label={x.name} value={String(x.n)} /></View>)}</Section> : null}
     </TabPage>
