@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DEFAULT_SETTINGS, PROCEDURES, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+
+const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
+
+test('procedure ids are unique', () => assert.equal(new Set(PROCEDURES.map((p) => p.id)).size, PROCEDURES.length));
+
+test('numbers accept a decimal comma and reject nonsense', () => {
+  assert.equal(parseNumber('3,5'), 3.5);
+  assert.equal(parseNumber('3.5'), 3.5);
+  assert.equal(parseNumber('3,'), 3);
+  for (const bad of ['', ',', '1,2,3', '1.2,3']) assert.equal(parseNumber(bad), null);
+});
+test('range check', () => { assert.ok(outOfRange('ef', 550)); assert.ok(!outOfRange('ef', 55)); assert.ok(!outOfRange('ef', null)); });
+
+test('vessel disease counts territories at 70% and left main at 50%', () => {
+  const s = (findings: Case['findings']) => diseaseSummary(make(['cag'], { findings }));
+  assert.equal(s({}), null);
+  assert.equal(s({ LADp: 3, D: 4 }), '1-vessel disease');
+  assert.equal(s({ LADp: 3, OM: 3, PDA: 4 }), '3-vessel disease');
+  assert.equal(s({ LM: 2 }), 'Left main disease');
+  assert.equal(s({ LM: 2, RCAp: 3 }), 'Left main disease and 1-vessel disease');
+  assert.equal(s({ LADp: 2 }), 'No stenosis of 70% or more');
+  assert.equal(s({ LADp: 0 }), 'Recorded vessels normal');
+  assert.equal(s({ LM: 0, LADp: 0, LADd: 0, D: 0, LCx: 0, OM: 0, RCAp: 0, RCAd: 0, PDA: 0 }), 'Normal coronary arteries');
+});
+
+test('pulmonary resistance', () => {
+  const h = { ra: 5, paSys: 60, paDia: 30, paMean: null, wedge: 10, output: 5 };
+  assert.equal(meanPA(h), 40);
+  assert.equal(pvr(h), 6);
+  assert.equal(pvr({ ...h, output: 0 }), null);
+  assert.equal(pvr({ ...h, wedge: 50 }), null);
+});
+
+test('categories and targets', () => {
+  const cto = make(['cag', 'pci'], { lesions: [{ ...emptyLesion(), vessel: 'LM', features: ['CTO'], adjuncts: ['Lithotripsy', 'IVUS guided'] }] });
+  const seen = make(['ppci'], { role: 'Observer' });
+  for (const k of ['m:angio', 'm:pci', 'm:cto', 'm:lm', 'm:calcium', 'm:imaging']) assert.ok(metric(k).test(cto), k);
+  assert.ok(!metric('m:stemi').test(cto));
+  // lesion details left behind after PCI is deselected must not count
+  assert.ok(!metric('m:cto').test({ ...cto, procedures: ['cag'] }));
+  assert.equal(goalCount([cto, seen], { key: 'm:pci', target: 5, primaryOnly: true }), 1);
+  assert.equal(goalCount([cto, seen], { key: 'm:pci', target: 5, primaryOnly: false }), 2);
+  assert.equal(goalCount([make(['tavi'])], { key: 'tavi', target: 5, primaryOnly: true }), 1);
+});
+
+test('dates stay local and periods hold at the edges', () => {
+  const now = new Date(2026, 0, 1, 0, 30);
+  assert.equal(isoDate(now), '2026-01-01');
+  assert.ok(inPeriod(make(['cag'], { date: '2026-01-01' }), 'year', now));
+  assert.ok(!inPeriod(make(['cag'], { date: '2025-12-31' }), 'year', now));
+  assert.ok(inPeriod(make(['cag'], { date: '2025-01-02' }), '12m', now));
+  assert.ok(!inPeriod(make(['cag'], { date: '2025-01-01' }), '12m', now));
+  const m = monthly([make(['cag'], { date: '2025-02-28' }), make(['cag'], { date: '2026-01-01' })], now);
+  assert.deepEqual([m.length, m[0].key, m[0].count, m[11].key, m[11].count], [12, '2025-02', 1, '2026-01', 1]);
+});
+
+test('median', () => { assert.equal(median([]), null); assert.equal(median([3, null, 1, 2]), 2); assert.equal(median([1, 2]), 1.5); });
+
+test('search needs every word and only finds what was recorded', () => {
+  const c = make(['pci'], { hospital: 'St Mary', lesions: [{ ...emptyLesion(), vessel: 'RCAp', features: ['Bifurcation'] }] });
+  assert.ok(matches(c, 'mary bifurcation'));
+  assert.ok(!matches(c, 'mary cto'));
+  assert.ok(matches(make(['tavi']), 'tavr'));
+});
+
+test('export quotes text, disarms formulas and keeps one line per case', () => {
+  assert.equal(csvCell('a "b", c'), '"a ""b"", c"');
+  assert.equal(csvCell('=1+1'), "'=1+1");
+  assert.equal(csvCell(0), '0');
+  const csv = toCsv([make(['cag'], { ref: 'B', date: '2026-02-01' }), make(['pci'], { ref: 'A', date: '2026-01-01', lesions: [{ ...emptyLesion(), vessel: 'LADp', treatment: 'Drug-eluting stent', diameter: 3.5, length: 24 }] })]);
+  const lines = csv.trim().split('\r\n');
+  assert.equal(lines.length, 3);
+  assert.match(lines[1], /^2026-01-01,,A,.*Proximal LAD: Drug-eluting stent, 3\.5 × 24 mm/);
+});
+
+test('running numbers follow the order cases are added', () => {
+  const at = (n: number, patch: Partial<Case> = {}) => make(['cag'], { createdAt: `2026-01-0${n}T08:00:00Z`, ...patch });
+  assert.equal(nextNumber([]), 1);
+  const auto = [at(1, { ref: '1', autoRef: true }), at(2, { ref: '2', autoRef: true })];
+  assert.equal(nextNumber(auto), 3);
+  assert.equal(nextNumber([auto[1]]), 3); // an earlier case was deleted: no number is given twice
+  assert.equal(nextNumber([...auto, at(3, { ref: '451207' })]), 4); // a typed hospital number is not followed
+  assert.equal(nextNumber([...auto, at(3, { ref: '4' })]), 5); // a typed code is never duplicated
+  const mixed = [at(3), at(1), at(2, { ref: 'A-104' })];
+  assert.equal(nextNumber(mixed), 4);
+  assert.deepEqual([...missingNumbers(mixed)], [[mixed[1].id, '1'], [mixed[0].id, '2']]);
+  assert.equal(withNumber(mixed[0], mixed).ref, '2');
+  assert.equal(withNumber(mixed[2], mixed).ref, 'A-104');
+  const fresh = withNumber(at(4), mixed);
+  assert.ok(fresh.ref === '4' && fresh.autoRef);
+});
+
+test('quick choices: always eight, own procedures first in line', () => {
+  assert.equal(quickProcedures([]).length, 8);
+  const mine = quickProcedures([make(['laao']), make(['laao', 'cag'])]);
+  assert.equal(mine.length, 8);
+  assert.ok(mine.includes('laao') && mine.includes('cag'));
+  assert.ok(!quickProcedures([]).includes('laao'));
+});
+
+test('older records open with missing fields filled', () => {
+  const c = normaliseCase({ id: 'x', date: '2025-01-01', procedures: ['rhc'], haemo: { ra: 4 } as Case['haemo'] });
+  assert.equal(c.haemo.ra, 4); assert.equal(c.haemo.wedge, null); assert.deepEqual(c.photos, []); assert.equal(c.incomplete, false);
+});
