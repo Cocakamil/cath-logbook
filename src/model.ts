@@ -215,8 +215,11 @@ export const parseDate = (s: string) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
+/** The app is in English, so its dates are too, in the Western calendar, whatever language and calendar the phone uses. */
+const english = /^en\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? undefined : 'en-GB';
+export const dateText = (d: Date, how: Intl.DateTimeFormatOptions) => d.toLocaleString(english, { calendar: 'gregory', numberingSystem: 'latn', ...how });
 export const showDate = (s: string) =>
-  parseDate(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  dateText(parseDate(s), { day: 'numeric', month: 'short', year: 'numeric' });
 
 export const emptyLesion = (): Lesion => ({
   id: newId(), vessel: null, stenosis: null, type: null, features: [], timiPre: null, treatment: null,
@@ -307,13 +310,42 @@ export function newCase(settings: Settings, procedures: string[], now = new Date
 
 /** Fills fields a stored case may lack, so older entries keep opening after the form grows. */
 export function normaliseCase(raw: Partial<Case> & { id: string }): Case {
-  const base = newCase(DEFAULT_SETTINGS, []);
-  return { ...base, ...raw, haemo: { ...base.haemo, ...(raw.haemo ?? {}) }, followUp: { ...base.followUp, ...(raw.followUp ?? {}) } };
+  const c = fitTo(newCase(DEFAULT_SETTINGS, []), raw);
+  const made = typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt) : new Date();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date) || Number.isNaN(parseDate(c.date).getTime())) c.date = isoDate(made);
+  if (!ROLES.includes(c.role)) c.role = DEFAULT_SETTINGS.role;
+  c.lesions = c.lesions.filter(isRecord).map((l) => fitTo(emptyLesion(), l));
+  c.measurements = c.measurements.filter(isRecord);
+  c.haemo = fitTo(newCase(DEFAULT_SETTINGS, []).haemo, c.haemo);
+  const seen = (s: Seen | null) => (isRecord(s) ? fitTo<Seen>({ date: c.date, outcomes: [], notes: '' }, s) : null);
+  c.followUp = { on: typeof c.followUp.on === 'boolean' ? c.followUp.on : null, d30: seen(c.followUp.d30), y1: seen(c.followUp.y1) };
+  return c;
 }
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Takes what was stored, but where it is not the kind of value the app expects, the one from `base`: one damaged field must never stop the app. */
+export function fitTo<X extends object>(base: X, raw: object | null | undefined): X {
+  const out = { ...base, ...(raw ?? {}) } as Record<string, unknown>;
+  for (const [k, b] of Object.entries(base)) {
+    const v = out[k];
+    if (Array.isArray(b)) out[k] = Array.isArray(v) ? v.filter((x) => x != null) : b;
+    else if (isRecord(b)) out[k] = isRecord(v) ? v : b;
+    else if (b != null && typeof v !== typeof b) out[k] = typeof b === 'string' && typeof v === 'number' ? String(v) : b;
+    else if (v === undefined) out[k] = b;
+  }
+  return out as X;
+}
+export const normaliseSettings = (raw: Partial<Settings> | null | undefined): Settings => fitTo(DEFAULT_SETTINGS, raw);
+export function normaliseDraft<D extends { value: Case; added: string[]; removed: string[] }>(d: D | null): D | null {
+  if (!isRecord(d) || !isRecord(d.value) || typeof (d.value as { id?: unknown }).id !== 'string') return null;
+  return { ...d, value: normaliseCase(d.value), added: Array.isArray(d.added) ? d.added : [], removed: Array.isArray(d.removed) ? d.removed : [] };
+}
+
+/** An Arabic keyboard types its own digits and decimal mark. */
+export const latinDigits = (s: string) => s.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6F0)).replace(/\u066B/g, '.').replace(/\u060C/g, ',');
 
 /** Accepts "3.5" and "3,5". Returns null when the text is not a number. */
 export function parseNumber(text: string): number | null {
-  const t = text.trim().replace(',', '.');
+  const t = latinDigits(text).trim().replace(',', '.');
   if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return null;
   return Number(t);
 }
@@ -484,7 +516,7 @@ export function monthly(cases: Case[], now = new Date()) {
     const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
     const key = isoDate(d).slice(0, 7);
     const own = cases.filter((c) => c.date.startsWith(key));
-    return { key, label: d.toLocaleDateString(undefined, { month: 'narrow' }), long: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), count: own.length };
+    return { key, label: dateText(d, { month: 'narrow' }), long: dateText(d, { month: 'long', year: 'numeric' }), count: own.length };
   });
 }
 
@@ -521,8 +553,8 @@ export function searchText(c: Case): string {
   ].filter(Boolean).join(' ').toLowerCase();
 }
 export const matches = (c: Case, query: string) => {
-  const hay = searchText(c);
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  const hay = latinDigits(searchText(c));
+  return latinDigits(query).toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 };
 
 export function lesionLine(l: Lesion): string {

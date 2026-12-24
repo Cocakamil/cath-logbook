@@ -2,7 +2,7 @@
  * Backup file: one JSON record per line, so a logbook with hundreds of photos is written and read piece by piece.
  * header, then each case followed by its photos, then an end line that proves the file is whole.
  */
-import { DEFAULT_SETTINGS, isVideo, normaliseCase, type Case, type Settings } from './model';
+import { DEFAULT_SETTINGS, isVideo, normaliseCase, normaliseSettings, type Case, type Settings } from './model';
 import type { Store } from './platform/types';
 import { UserError } from './platform/types';
 
@@ -129,7 +129,7 @@ export async function restoreBackup(store: Pick<Store, 'writePhoto' | 'deletePho
           if (film.length === l.pieces) { const whole = new Blob(film, { type: l.type }); film = []; open.refs.set(l.ref, await store.writePhoto(whole)); }
         } else if (open && /^image\//.test(l.type) && open.record.photos.includes(l.ref)) open.refs.set(l.ref, await store.writePhoto(fromBase64(l.data, l.type)));
       } else if (l.kind === 'settings' && !here.length && JSON.stringify(settings) === JSON.stringify(DEFAULT_SETTINGS)) {
-        await store.saveSettings({ ...DEFAULT_SETTINGS, ...l.settings, lock: false });
+        await store.saveSettings({ ...normaliseSettings(l.settings), lock: false });
       } else if (l.kind === 'end') await flush();
     }
   } catch (e) {

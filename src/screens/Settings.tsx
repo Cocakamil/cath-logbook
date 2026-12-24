@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 import { messageOf, useLogbook } from '../logbook';
-import { METRICS, PROCEDURES, isoDate, metric, missingNumbers, toCsv, type Goal, type Settings } from '../model';
+import { METRICS, latinDigits, PROCEDURES, isoDate, metric, missingNumbers, toCsv, type Goal, type Settings } from '../model';
 import { store } from '../platform/store';
 import { useTheme } from '../theme';
 import { Banner, Button, Divider, Icon, Row, Section, SwitchRow, T, TabPage, TopBar, s, useAsk } from '../ui';
@@ -110,7 +110,7 @@ function GoalSheet({ goal, taken, close, save, remove }: { goal: Goal | null; ta
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
           <Section title={key ? metric(key).name : 'Target'}>
             <View style={[s.row, { alignItems: 'center' }]}><T>Number of cases</T>
-              <TextInput accessibilityLabel="Number of cases" value={target} onChangeText={(v) => setTarget(v.replace(/\D/g, ''))} keyboardType="number-pad" inputMode="numeric" placeholder="–" placeholderTextColor={t.second} style={[s.input, { color: t.ink, textAlign: 'right' }]} />
+              <TextInput accessibilityLabel="Number of cases" value={target} onChangeText={(v) => setTarget(latinDigits(v).replace(/\D/g, ''))} keyboardType="number-pad" inputMode="numeric" placeholder="–" placeholderTextColor={t.second} style={[s.input, { color: t.ink, textAlign: 'right' }]} />
             </View>
             <Divider />
             <SwitchRow label="Only as primary operator" value={primaryOnly} onChange={setPrimary} />

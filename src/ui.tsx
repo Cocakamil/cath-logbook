@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { LIMITS, parseNumber, type LimitKey } from './model';
+import { LIMITS, latinDigits, parseNumber, type LimitKey } from './model';
 import { SERIF, useTheme } from './theme';
 
 const PATHS = {
@@ -137,7 +137,7 @@ export function NumberRow({ label, unit, value, onChange, limit, range: own_, wh
       <View style={[s.row, { alignItems: 'center' }]}>
         <T>{label}</T>
         <TextInput accessibilityLabel={unit ? `${label}, ${unit}` : label} value={text} keyboardType={whole ? 'number-pad' : 'decimal-pad'} inputMode={whole ? 'numeric' : 'decimal'}
-          onChangeText={(v) => { const clean = v.replace(whole ? /[^\d]/g : /[^\d.,]/g, ''); setText(clean); own.current = parseNumber(clean); onChange(own.current); }}
+          onChangeText={(v) => { const clean = latinDigits(v).replace(whole ? /[^\d]/g : /[^\d.,]/g, ''); setText(clean); own.current = parseNumber(clean); onChange(own.current); }}
           placeholder="–" placeholderTextColor={t.second} style={[s.input, { color: bad ? t.danger : t.ink, textAlign: 'right', fontVariant: ['tabular-nums'] }]} />
         {unit ? <T color={t.second} kind="sub">{unit}</T> : null}
       </View>

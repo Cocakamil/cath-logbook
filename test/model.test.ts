@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAILS, usualFields } from '../src/details.ts';
-import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, followUpDate, followUpDue, followUpTotals, wantsFollowUp, reportData, TRENDS, trendOf, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, followUpDate, followUpDue, followUpTotals, wantsFollowUp, reportData, TRENDS, trendOf, latinDigits, normaliseSettings, normaliseDraft, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -208,4 +208,17 @@ test('trends: shares and medians by month', () => {
   const a = trendOf(cs, of('contrast'), now), b = trendOf(cs, of('complications'), now);
   assert.deepEqual([a.months[11].value, a.months[10].value, a.recent, a.before], [75, null, { n: 2, value: 75 }, { n: 1, value: 200 }]);
   assert.deepEqual([b.months[11].value, b.before.value], [50, null]);
+});
+
+test('damaged records are repaired, sound ones stay as they are', () => {
+  const bad = normaliseCase({ id: 'b', date: '', createdAt: '2026-03-04T10:00:00.000Z', procedures: null, access: null, haemo: null, lesions: [null, { id: 'l', features: null }], notes: null, ref: 7, role: 'x', followUp: { d30: { outcomes: null } } } as never);
+  assert.deepEqual([bad.date, bad.procedures, bad.access, bad.notes, bad.ref, bad.role, bad.lesions.length, bad.lesions[0].features, bad.followUp.d30?.outcomes, bad.haemo.ra], ['2026-03-04', [], [], '', '7', 'Primary operator', 1, [], [], null]);
+  const good = make(['pci'], { age: 60, contrast: 90, details: { pci: { a: ['b'] } } as never });
+  assert.deepEqual(normaliseCase(JSON.parse(JSON.stringify(good))), JSON.parse(JSON.stringify(good)));
+  assert.deepEqual(normaliseSettings({ goals: null, hospital: 'H', lock: 'yes' } as never), { ...DEFAULT_SETTINGS, hospital: 'H' });
+  assert.equal(normaliseDraft({ value: {} } as never), null);
+});
+
+test('Arabic digits are numbers', () => {
+  assert.deepEqual([parseNumber('١٢٠'), parseNumber('٣٫٥'), parseNumber('۴۲'), latinDigits('No ٧،٨')], [120, 3.5, 42, 'No 7,8']);
 });

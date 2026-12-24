@@ -1,5 +1,5 @@
 /** The private database and file store of the Claude page this build is published to. */
-import { DEFAULT_SETTINGS, newId, normaliseCase, type Case, type Settings } from '../model';
+import { DEFAULT_SETTINGS, newId, normaliseCase, normaliseSettings, type Case, type Settings } from '../model';
 import { choose, chooseFile, drafts, shrink } from './browser';
 import { UserError, type Loaded, type Store } from './types';
 
@@ -75,7 +75,7 @@ export const pageStore: Store = {
         push();
       }, fail));
       offs.push(db.doc('meta/settings').onSnapshot((s) => {
-        settings = { ...DEFAULT_SETTINGS, ...((s.exists ? plain(s.data()) : {}) as Partial<Settings>) };
+        settings = normaliseSettings((s.exists ? plain(s.data()) : {}) as Partial<Settings>);
         push();
       }, fail));
     })();

@@ -1,3 +1,4 @@
+import { dateText } from './model';
 import { useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import { useTheme } from './theme';
@@ -27,7 +28,7 @@ export function UpdateSection() {
   const [busy, setBusy] = useState(false);
   if (!selfUpdating) return null;
   const check = async () => { setBusy(true); try { setStatus(await checkForUpdate()); } catch { setStatus('offline'); } setBusy(false); };
-  const built = BUILD ? new Date(BUILD).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const built = BUILD ? dateText(new Date(BUILD), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   return (
     <Section title="App update" note="The app also checks by itself when you open it with internet. Updating never changes your cases.">
       <Row label={`Version ${VERSION}`} sub={built ? `Built ${built}` : undefined} />

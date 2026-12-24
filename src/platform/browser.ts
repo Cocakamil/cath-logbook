@@ -1,4 +1,5 @@
 /** Browser helpers shared by the Claude page and the Home Screen app. */
+import { normaliseDraft } from '../model';
 import type { Draft, PhotoSource } from './types';
 import { UserError } from './types';
 
@@ -81,6 +82,6 @@ export function chooseFile(accept: string): Promise<File | null> {
 
 const DRAFT = 'cathlog-draft';
 export const drafts = {
-  async loadDraft() { try { return JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Draft | null; } catch { return null; } },
+  async loadDraft() { try { return normaliseDraft(JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Draft | null); } catch { return null; } },
   async saveDraft(d: Draft | null) { try { if (d) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT); } catch { /* the draft is only a convenience */ } },
 };

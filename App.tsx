@@ -2,6 +2,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
+import { Trouble } from './src/Trouble';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Lock } from './src/Lock';
 import { LogbookProvider } from './src/logbook';
@@ -39,7 +40,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
-      <LogbookProvider>
+      <Trouble><LogbookProvider>
         <Lock>
           <AskProvider>
             <NavigationContainer documentTitle={{ enabled: false }} theme={{ ...base, colors: { ...base.colors, primary: t.accent, background: t.bg, card: t.card, text: t.ink, border: t.line } }}>
@@ -52,7 +53,7 @@ export default function App() {
             </NavigationContainer>
           </AskProvider>
         </Lock>
-      </LogbookProvider>
+      </LogbookProvider></Trouble>
     </SafeAreaProvider>
   );
 }

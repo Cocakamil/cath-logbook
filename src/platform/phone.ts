@@ -1,5 +1,5 @@
 /** Home Screen app: cases and photos live in this phone's own storage (IndexedDB). Nothing is sent anywhere. */
-import { DEFAULT_SETTINGS, isVideo, newId, normaliseCase, type Case, type Settings } from '../model';
+import { isVideo, newId, normaliseCase, normaliseSettings, type Case, type Settings } from '../model';
 import { checkVideo, choose, chooseFile, drafts, isVideoFile, posterOf, shrink } from './browser';
 import { UserError, type Loaded, type Store } from './types';
 
@@ -45,7 +45,7 @@ async function reload() {
     run<Case[]>('cases', 'readonly', (s) => s.getAll()),
     run<Partial<Settings> | undefined>('meta', 'readonly', (s) => s.get('settings')),
   ]);
-  notify({ cases: rows.map((c) => normaliseCase(c)), settings: { ...DEFAULT_SETTINGS, ...(saved ?? {}) }, confirmed: true });
+  notify({ cases: rows.map((c) => normaliseCase(c)), settings: normaliseSettings(saved), confirmed: true });
 }
 const urls = new Map<string, string>();
 /** A photo is one row. A video is a head row and its pieces under `ref#0`, `ref#1`..., so the phone never holds all of it at once. */

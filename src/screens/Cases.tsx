@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLogbook } from '../logbook';
-import { diseaseSummary, followUpDue, hasGroup, isAngio, isPci, lesionLine, matches, mediaCount, parseDate, procedureName, refLabel, vesselName, type Case } from '../model';
+import { dateText, diseaseSummary, followUpDue, hasGroup, isAngio, isPci, lesionLine, matches, mediaCount, parseDate, procedureName, refLabel, vesselName, type Case } from '../model';
 import type { Routes } from '../nav';
 import { store } from '../platform/store';
 import type { Draft } from '../platform/types';
@@ -21,7 +21,7 @@ const FILTERS: [string, (c: Case) => boolean][] = [
   ['All', () => true], [TO_COMPLETE, (c) => c.incomplete], [DUE, (c) => !!followUpDue(c)], ['Starred', (c) => c.starred], ['Angiography', isAngio], ['PCI', isPci], ['Valve', (c) => hasGroup(c, 'valve')], ['Structural', (c) => hasGroup(c, 'structural')],
   ['Vascular', (c) => hasGroup(c, 'vascular')], ['Support', (c) => hasGroup(c, 'support')], [store.canVideo ? 'Photos and videos' : 'With photos', (c) => c.photos.length > 0], ['Complications', (c) => c.complications.length > 0],
 ];
-const monthOf = (d: string) => parseDate(d).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+const monthOf = (d: string) => dateText(parseDate(d), { month: 'long', year: 'numeric' });
 
 export function CasesScreen() {
   const t = useTheme();
@@ -130,7 +130,7 @@ function CaseCard({ c, onPress }: { c: Case; onPress: () => void }) {
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', gap: 14, marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: 14, backgroundColor: pressed ? t.fill : t.card })}>
       <View style={{ width: 38, alignItems: 'center' }}>
         <T kind="title" style={{ fontVariant: ['tabular-nums'] }}>{String(d.getDate())}</T>
-        <T kind="foot" color={t.second}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</T>
+        <T kind="foot" color={t.second}>{dateText(d, { weekday: 'short' })}</T>
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <T kind="headline" lines={2}>{names}</T>

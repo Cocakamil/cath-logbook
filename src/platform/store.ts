@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Sharing from 'expo-sharing';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { DEFAULT_SETTINGS, newId, normaliseCase, type Case, type Settings } from '../model';
+import { newId, normaliseCase, normaliseDraft, normaliseSettings, type Case, type Settings } from '../model';
 import { UserError, type Draft, type Loaded, type Store } from './types';
 
 let dbPromise: Promise<SQLiteDatabase> | null = null;
@@ -35,7 +35,7 @@ function photoDir() {
 let notify: (d: Loaded) => void = () => {};
 async function reload() {
   const rows = await (await db()).getAllAsync<{ body: string }>('SELECT body FROM cases ORDER BY date DESC');
-  const settings = { ...DEFAULT_SETTINGS, ...((await readMeta<Partial<Settings>>('settings')) ?? {}) };
+  const settings = normaliseSettings(await readMeta<Partial<Settings>>('settings'));
   notify({ cases: rows.map((r) => normaliseCase(JSON.parse(r.body))), settings, confirmed: true });
 }
 
@@ -105,7 +105,7 @@ export const store: Store = {
     }
     return true;
   },
-  loadDraft: () => readMeta<Draft>('draft'),
+  loadDraft: async () => normaliseDraft(await readMeta<Draft>('draft')),
   saveDraft: (d) => writeMeta('draft', d),
   async unlock() {
     if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE) return true;
