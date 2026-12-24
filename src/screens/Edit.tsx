@@ -6,17 +6,19 @@ import { CoronaryMap } from '../CoronaryMap';
 import { DateRow } from '../DateRow';
 import { messageOf, useLogbook } from '../logbook';
 import {
-  ACCESS, ADJUNCTS, ALL_VESSELS, CLOSURE, COMPLICATIONS, DOMINANCE, GRAFT_VESSELS, INDICATIONS, LESION_FEATURES, LESION_TYPES,
+  ADJUNCTS, ALL_VESSELS, CLOSURE, DOMINANCE, GRAFT_VESSELS, accessFor, complicationsFor, defaultsFor, indicationsFor, oddDetails, LESION_FEATURES, LESION_TYPES,
   NATIVE_VESSELS, PRESSURE_TESTS, ROLES, SEVERITY, SEXES, SHEATHS, SUPERVISION, TIMI, TREATMENTS, URGENCY,
-  diseaseSummary, emptyLesion, inCatalogueOrder, isAngio, isPci, meanPA, needsDevice, newCase, newId, outOfRange, presentation, closureFor, procedureName, pvr, vesselName,
+  diseaseSummary, emptyLesion, inCatalogueOrder, isAngio, isPci, meanPA, needsDevice, newCase, newId, normaliseCase, outOfRange, isVideo, closureFor, usualLesion, procedureName, pvr, vesselName,
   withNumber, type Case, type Lesion, type Measurement, type Severity, type VesselId,
 } from '../model';
+import { fieldsOf } from '../details.ts';
 import type { Routes } from '../nav';
 import { store } from '../platform/store';
 import type { PhotoSource } from '../platform/types';
 import { useTheme } from '../theme';
 import { AskProvider, Banner, Button, Chip, Choice, Divider, MultiChoice, NumberRow, Row, Section, SwitchRow, T, TextRow, TopBar, s, useAsk } from '../ui';
-import { PhotoStrip } from './Photos';
+import { Fields } from './Details';
+import { MediaSection } from './Photos';
 import { Picker } from './Picker';
 
 type Props = NativeStackScreenProps<Routes, 'Edit'>;
@@ -36,10 +38,10 @@ function Loader(props: Props) {
     const fresh = newCase(settings, settings.procedures);
     const src = copyOf ? cases.find((x) => x.id === copyOf) : null;
     if (!src) return { value: fresh, isNew: true, added: [], removed: [], pick: true };
-    return { value: { ...fresh, ...presentation(settings, src.procedures), hospital: src.hospital, supervisor: src.supervisor, supervision: src.supervision, role: src.role, procedures: src.procedures, access: src.access, sheath: src.sheath, closure: src.closure, lesions: isPci(src) ? [emptyLesion()] : [] }, isNew: true, added: [], removed: [] };
+    return { value: { ...fresh, ...defaultsFor(settings, src.procedures), hospital: src.hospital, supervisor: src.supervisor, supervision: src.supervision, role: src.role, procedures: src.procedures, access: src.access, sheath: src.sheath, closure: src.closure, lesions: isPci(src) ? [usualLesion(settings, src.procedures)] : [] }, isNew: true, added: [], removed: [] };
   });
   useEffect(() => {
-    if (resume) store.loadDraft().then((d) => (d ? setStart(d) : props.navigation.goBack())).catch(() => props.navigation.goBack());
+    if (resume) store.loadDraft().then((d) => (d ? setStart({ ...d, value: normaliseCase(d.value) }) : props.navigation.goBack())).catch(() => props.navigation.goBack());
   }, []);
   if (!start) return <View style={{ flex: 1, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={t.accent} /></View>;
   return <Form {...props} start={start} />;
@@ -87,10 +89,13 @@ function Form({ navigation, start }: Props & { start: Start }) {
   const pickProcedures = (chosen: string[]) => {
     const procedures = inCatalogueOrder(chosen); // catalogue order, so angiography reads before PCI
     const pci = procedures.includes('pci') || procedures.includes('ppci');
-    const lesions = pci && !c.lesions.length ? [emptyLesion()] : c.lesions;
-    // While a new case is being set up nobody has chosen these two yet, so they follow the procedures and the defaults.
-    if (first) return set({ procedures, lesions, ...presentation(settings, procedures) });
-    set({ procedures, lesions, indication: procedures.includes('ppci') && !c.indication ? 'STEMI' : c.indication, urgency: procedures.includes('ppci') && !c.urgency ? 'Emergency' : c.urgency });
+    const blank = () => (start.isNew ? usualLesion(settings, procedures) : emptyLesion());
+    const lesions = pci && !c.lesions.length ? [blank()] : c.lesions;
+    // While a new case is being set up nobody has chosen these yet, so they follow the procedures and the defaults.
+    if (first) return set({ procedures, lesions: pci ? [blank()] : [], ...defaultsFor(settings, procedures) });
+    // later on only a newly added procedure brings its own usual choices
+    const usual = start.isNew ? defaultsFor(settings, procedures).details : {};
+    set({ procedures, lesions, details: { ...usual, ...c.details }, indication: procedures.includes('ppci') && !c.indication ? 'STEMI' : c.indication, urgency: procedures.includes('ppci') && !c.urgency ? 'Emergency' : c.urgency });
   };
   const problems = (): string[] => {
     const bad: string[] = [];
@@ -104,6 +109,7 @@ function Form({ navigation, start }: Props & { start: Start }) {
     if (outOfRange('doorToWire', c.doorToWire)) bad.push('door to wire time');
     if (c.lesions.some((l) => outOfRange('stenosis', l.stenosis) || outOfRange('diameter', l.diameter) || outOfRange('length', l.length) || outOfRange('stents', l.stents))) bad.push('a lesion measurement');
     if (c.measurements.some((m) => outOfRange('index', m.value))) bad.push('a physiology value');
+    bad.push(...oddDetails(c));
     const h = c.haemo;
     if ([h.ra, h.paSys, h.paDia, h.paMean, h.wedge].some((v) => outOfRange('pressure', v)) || outOfRange('output', h.output)) bad.push('a pressure or cardiac output');
     return bad;
@@ -130,7 +136,7 @@ function Form({ navigation, start }: Props & { start: Start }) {
     setBusy(null);
   };
   const removePhoto = (ref: string) => ask({
-    title: 'Remove this photo?', options: [{ label: 'Remove photo', danger: true, run: () => { setRemoved((r) => [...r, ref]); set({ photos: c.photos.filter((x) => x !== ref) }); } }],
+    title: `Remove this ${isVideo(ref) ? 'video' : 'photo'}?`, options: [{ label: 'Remove', danger: true, run: () => { setRemoved((r) => [...r, ref]); set({ photos: c.photos.filter((x) => x !== ref) }); } }],
   });
 
   if (picking) return <Picker first={first} value={c.procedures} onChange={pickProcedures} onCancel={first ? cancel : undefined} onDone={() => { setPicking(false); setFirst(false); }} />;
@@ -140,7 +146,7 @@ function Form({ navigation, start }: Props & { start: Start }) {
   const grafts = has('graft') || GRAFT_VESSELS.some((g) => c.findings[g.id] != null);
   const vessels = grafts ? ALL_VESSELS : NATIVE_VESSELS;
   const summary = diseaseSummary(c);
-  const devices = c.procedures.filter(needsDevice);
+  const sites = accessFor(c.procedures, c.access);
   const resistance = pvr(c.haemo);
 
   return (
@@ -155,15 +161,26 @@ function Form({ navigation, start }: Props & { start: Start }) {
           </Section>
         ) : null}
 
+        <MediaSection photos={c.photos} busy={busy != null} adding={busy === 'photo'} add={(source) => void addPhoto(source)} onRemove={removePhoto} />
+
         <Section title="Procedures">
           {c.procedures.map((x) => <View key={x}><Row label={procedureName(x)} /><Divider /></View>)}
           <Button label="Change procedures" onPress={() => setPicking(true)} />
         </Section>
 
-        <Section title="Registration" note={c.autoRef ? "Numbered in the order you add cases." : "Leave the number empty and the app gives the next one. You can type your own code, but not the patient's name."}>
+        {c.procedures.filter((x) => fieldsOf(x).length || needsDevice(x)).map((x) => (
+          <Section key={x} title={procedureName(x)}>
+            <Fields fields={fieldsOf(x)} value={c.details[x] ?? {}} onChange={(v) => set({ details: { ...c.details, [x]: v } })} />
+            {needsDevice(x) ? <>{fieldsOf(x).length ? <Divider /> : null}<TextRow multiline label="Device and notes" value={c.devices[x] ?? ''} onChange={(v) => set({ devices: { ...c.devices, [x]: v } })} /></> : null}
+          </Section>
+        ))}
+
+        <Section title="Registration" note={`${c.autoRef ? 'Numbered in the order you add cases.' : 'Leave the number empty and the app gives the next one.'} A file code can identify a patient, so follow your hospital's rules. It is also in backups and exports.`}>
           <DateRow label="Date" value={c.date} onChange={(date) => set({ date })} />
           <Divider />
           <TextRow label="Case number" value={c.ref} onChange={(ref) => set({ ref, autoRef: false })} placeholder={confirmed ? `${withNumber({ ...c, ref: '' }, cases).ref} (automatic)` : 'Automatic'} />
+          <Divider />
+          <TextRow label="File code" value={c.fileCode} onChange={(fileCode) => set({ fileCode })} placeholder="Optional" />
           <Divider />
           <TextRow label="Hospital" value={c.hospital} onChange={(hospital) => set({ hospital })} placeholder="Name" />
           <Divider />
@@ -181,7 +198,7 @@ function Form({ navigation, start }: Props & { start: Start }) {
         </Section>
 
         <Section title="Presentation">
-          <Choice label="Indication" options={INDICATIONS} value={c.indication} onChange={(indication) => set({ indication })} />
+          <Choice label="Indication" options={indicationsFor(c.procedures, c.indication)} value={c.indication} onChange={(indication) => set({ indication })} />
           <Divider />
           <Choice label="Urgency" options={URGENCY} value={c.urgency} onChange={(urgency) => set({ urgency })} />
           <Divider />
@@ -189,13 +206,15 @@ function Form({ navigation, start }: Props & { start: Start }) {
           {has('ppci') ? <><Divider /><NumberRow label="Door to wire" unit="min" whole limit="doorToWire" value={c.doorToWire} onChange={(doorToWire) => set({ doorToWire })} /></> : null}
         </Section>
 
-        <Section title="Access">
-          <MultiChoice label="Access site" options={ACCESS} value={c.access} onChange={(access) => set({ access, closure: start.isNew ? closureFor(settings, c.closure, access) : c.closure })} />
-          <Divider />
-          <Choice label="Largest sheath" options={SHEATHS} value={c.sheath} onChange={(sheath) => set({ sheath })} />
-          <Divider />
-          <Choice label="Closure" options={CLOSURE} value={c.closure} onChange={(closure) => set({ closure })} />
-        </Section>
+        {sites.length || c.sheath || c.closure ? (
+          <Section title="Access">
+            <MultiChoice label="Access site" options={sites} value={c.access} onChange={(access) => set({ access, closure: start.isNew ? closureFor(defaultsFor(settings, c.procedures).closure, c.closure, access) : c.closure })} />
+            <Divider />
+            <Choice label="Largest sheath" options={SHEATHS} value={c.sheath} onChange={(sheath) => set({ sheath })} />
+            <Divider />
+            <Choice label="Closure" options={CLOSURE} value={c.closure} onChange={(closure) => set({ closure })} />
+          </Section>
+        ) : null}
 
         {isAngio(c) || pci ? (
           <Section title="Coronary findings" note="Tap a vessel, then its worst narrowing. Vessel disease is counted from 70%, left main from 50%.">
@@ -279,14 +298,8 @@ function Form({ navigation, start }: Props & { start: Start }) {
                 <Choice label="Result" options={['Successful', 'Not successful']} value={l.success == null ? null : l.success ? 'Successful' : 'Not successful'} onChange={(v) => setLesion(l.id, { success: v == null ? null : v === 'Successful' })} />
               </Section>
             ))}
-            <View style={{ marginHorizontal: 16, marginTop: 12 }}><Button kind="tinted" icon="plus" label="Add another lesion" onPress={() => set({ lesions: [...c.lesions, emptyLesion()] })} /></View>
+            <View style={{ marginHorizontal: 16, marginTop: 12 }}><Button kind="tinted" icon="plus" label="Add another lesion" onPress={() => set({ lesions: [...c.lesions, start.isNew ? usualLesion(settings, c.procedures) : emptyLesion()] })} /></View>
           </>
-        ) : null}
-
-        {devices.length ? (
-          <Section title="Devices and result">
-            {devices.map((x, i) => <View key={x}>{i ? <Divider /> : null}<TextRow multiline label={procedureName(x)} placeholder="Device, size and result" value={c.devices[x] ?? ''} onChange={(v) => set({ devices: { ...c.devices, [x]: v } })} /></View>)}
-          </Section>
         ) : null}
 
         <Section title="Contrast and radiation">
@@ -301,17 +314,9 @@ function Form({ navigation, start }: Props & { start: Start }) {
 
         <Section title="Complications">
           <SwitchRow label="No complications" value={c.noComplications} onChange={(v) => set({ noComplications: v, complications: v ? [] : c.complications })} />
-          {!c.noComplications ? <><Divider /><MultiChoice label="What happened" options={COMPLICATIONS} value={c.complications} onChange={(complications) => set({ complications })} /></> : null}
+          {!c.noComplications ? <><Divider /><MultiChoice label="What happened" options={complicationsFor(c.procedures, c.complications)} value={c.complications} onChange={(complications) => set({ complications })} /></> : null}
         </Section>
 
-        <Section title="Photos" note="Check that no name, birth date or hospital number is visible in the picture.">
-          {c.photos.length ? <PhotoStrip photos={c.photos} onRemove={removePhoto} /> : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12 }}>
-            <View style={{ flexGrow: 1 }}><Button kind="tinted" icon="camera" label="Take photo" disabled={busy != null} onPress={() => void addPhoto('camera')} /></View>
-            <View style={{ flexGrow: 1 }}><Button kind="tinted" icon="image" label="Choose photos" disabled={busy != null} onPress={() => void addPhoto('library')} /></View>
-          </View>
-          {busy === 'photo' ? <View style={{ paddingBottom: 14 }}><ActivityIndicator color={t.accent} accessibilityLabel="Adding photo" /></View> : null}
-        </Section>
 
         <Section title="Notes">
           <TextRow multiline label="Strategy, learning points, follow-up" value={c.notes} onChange={(notes) => set({ notes })} />

@@ -1,27 +1,18 @@
 /** Case record, procedure catalogue and every calculation. No UI, no storage. */
+import { ALL_INDICATIONS, accessFor as sitesFor, complicationsFor as troubleFor, fieldText, fieldsOf, indicationsFor as reasonsFor, isBlank, usualFields, type Details, type Value } from './details.ts';
 
 export type Role = 'Primary operator' | 'Second operator' | 'Observer';
 export const ROLES: Role[] = ['Primary operator', 'Second operator', 'Observer'];
 export const SUPERVISION = ['Supervised', 'Independent', 'Teaching'];
 export const SEXES = ['Male', 'Female'];
 export const URGENCY = ['Elective', 'Urgent', 'Emergency', 'Salvage'];
-export const INDICATIONS = [
-  'Chronic coronary syndrome', 'Unstable angina', 'NSTEMI', 'STEMI', 'Cardiogenic shock', 'Cardiac arrest',
-  'Staged procedure', 'Heart failure', 'Valve disease', 'Before surgery', 'Arrhythmia', 'Stroke or TIA',
-  'Pulmonary hypertension', 'Pulmonary embolism', 'Peripheral artery disease', 'Other',
-];
+export const INDICATIONS = ALL_INDICATIONS;
 export const ACCESS = [
   'Right radial', 'Left radial', 'Distal radial', 'Ulnar', 'Brachial', 'Right femoral artery',
   'Left femoral artery', 'Femoral vein', 'Jugular vein', 'Arm vein', 'Subclavian or axillary', 'Subxiphoid', 'Apical chest', 'Other',
 ];
 export const SHEATHS = ['4F', '5F', '6F', '7F', '8F', 'Larger'];
 export const CLOSURE = ['Radial band', 'Manual compression', 'Plug device', 'Suture device', 'Surgical'];
-export const COMPLICATIONS = [
-  'Access site bleeding', 'Haematoma', 'Pseudoaneurysm', 'Retroperitoneal bleed', 'Access vessel injury',
-  'Coronary dissection', 'Coronary perforation', 'Tamponade', 'No reflow', 'Side branch loss', 'Stent thrombosis',
-  'Stent loss', 'Air embolism', 'Periprocedural MI', 'Stroke or TIA', 'Arrhythmia', 'Heart block', 'Contrast reaction', 'Acute kidney injury',
-  'Cardiac arrest', 'Emergency surgery', 'Death', 'Other',
-];
 
 export type GroupId = 'diagnostic' | 'physiology' | 'pci' | 'valve' | 'structural' | 'support' | 'vascular' | 'other';
 export type Procedure = { id: string; name: string; group: GroupId; also?: string };
@@ -115,6 +106,12 @@ export const PROCEDURES: Procedure[] = [
 const byId = new Map(PROCEDURES.map((x) => [x.id, x]));
 export const procedure = (id: string) => byId.get(id);
 export const procedureName = (id: string) => byId.get(id)?.name ?? id;
+const groupOf = (id: string) => byId.get(id)?.group;
+/** Options that fit the procedures, plus anything already chosen on the case, so no saved value is ever hidden. */
+const plus = (options: string[], chosen: (string | null)[]) => [...options, ...chosen.filter((x): x is string => !!x && !options.includes(x))];
+export const accessFor = (procedures: string[], chosen: string[] = []) => plus(sitesFor(procedures, ACCESS), chosen);
+export const indicationsFor = (procedures: string[], chosen: string | null = null) => plus(reasonsFor(procedures, groupOf), [chosen]);
+export const complicationsFor = (procedures: string[], chosen: string[] = []) => plus(troubleFor(procedures, groupOf), chosen);
 
 export type VesselId = 'LM' | 'LADp' | 'LADd' | 'D' | 'LCx' | 'OM' | 'RCAp' | 'RCAd' | 'PDA' | 'LIMA' | 'SVG1' | 'SVG2';
 export const NATIVE_VESSELS: { id: VesselId; name: string }[] = [
@@ -161,7 +158,9 @@ export type Case = {
   /** true when `ref` is a running number given by the app, false when the person typed it */
   autoRef: boolean;
   id: string; createdAt: string; updatedAt: string;
-  date: string; hospital: string; ref: string; age: number | null; sex: string | null;
+  date: string; hospital: string; ref: string;
+  /** the hospital's own file code for the patient, if the person wants it */
+  fileCode: string; age: number | null; sex: string | null;
   procedures: string[];
   role: Role; supervision: string | null; supervisor: string;
   urgency: string | null; indication: string | null; unstable: boolean;
@@ -169,6 +168,8 @@ export type Case = {
   dominance: string | null; findings: Partial<Record<VesselId, Severity>>; ef: number | null; lvedp: number | null;
   measurements: Measurement[]; haemo: Haemo; lesions: Lesion[]; doorToWire: number | null;
   devices: Record<string, string>;
+  /** what each procedure records of its own, by procedure and field id: see details.ts */
+  details: Details;
   contrast: number | null; fluoro: number | null; airKerma: number | null; dap: number | null;
   noComplications: boolean; complications: string[]; notes: string; photos: string[];
 };
@@ -180,10 +181,15 @@ export type Settings = {
   hospital: string; supervisor: string; role: Role; goals: Goal[]; lock: boolean;
   procedures: string[]; supervision: string | null; indication: string | null; urgency: string | null;
   access: string[]; sheath: string | null; closure: string | null;
+  /** usual choices for one procedure; they win over the ones above */
+  byProcedure: Record<string, Usual>; sex: string | null; dominance: string | null;
 };
+export type Usual = Partial<Pick<Case, 'role' | 'supervision' | 'indication' | 'urgency' | 'access' | 'sheath' | 'closure' | 'sex' | 'dominance'>> & { details?: Record<string, Value>; lesion?: UsualLesion };
+/** What the lesions of a PCI usually have in common. The vessel and the measurements belong to the patient. */
+export type UsualLesion = Partial<Pick<Lesion, 'type' | 'features' | 'treatment' | 'adjuncts' | 'timiPre' | 'timiPost' | 'success'>>;
 export const DEFAULT_SETTINGS: Settings = {
   hospital: '', supervisor: '', role: 'Primary operator', goals: [], lock: false,
-  procedures: [], supervision: null, indication: null, urgency: null, access: [], sheath: null, closure: null,
+  procedures: [], supervision: null, indication: null, urgency: null, access: [], sheath: null, closure: null, byProcedure: {}, sex: null, dominance: null,
 };
 
 export const newId = () => {
@@ -207,10 +213,6 @@ export const emptyLesion = (): Lesion => ({
   adjuncts: [], stents: null, diameter: null, length: null, timiPost: null, success: null,
 });
 
-/** Primary PCI is always an emergency for STEMI, whatever the person's defaults say. */
-export const presentation = (settings: Settings, procedures: string[]) =>
-  (procedures.includes('ppci') ? { indication: 'STEMI', urgency: 'Emergency' } : { indication: settings.indication, urgency: settings.urgency });
-
 /** False when a closure cannot belong to the access: a radial band without an arm artery, a plug or suture device with nothing else. */
 export function closureFits(closure: string | null, access: string[]): boolean {
   if (!closure || !access.length) return true;
@@ -220,18 +222,74 @@ export function closureFits(closure: string | null, access: string[]): boolean {
   return true;
 }
 /** Drops a closure that only came from the defaults once the access no longer fits it. */
-export const closureFor = (settings: Settings, closure: string | null, access: string[]) =>
-  (closure === settings.closure && !closureFits(closure, access) ? null : closure);
+export const closureFor = (usual: string | null, closure: string | null, access: string[]) =>
+  (closure === usual && !closureFits(closure, access) ? null : closure);
+
+type Start = Pick<Case, 'role' | 'supervision' | 'indication' | 'urgency' | 'access' | 'sheath' | 'closure' | 'details' | 'sex' | 'dominance'>;
+/**
+ * What a new case with these procedures starts with. A choice set for one procedure wins; with several, the later one in the
+ * catalogue does, so PCI goes before angiography. A general default is used only where it is an option for the procedures.
+ */
+export function defaultsFor(settings: Settings, procedures: string[]): Start {
+  const own = [...inCatalogueOrder(procedures)].reverse().map((x) => settings.byProcedure[x] ?? {});
+  const pick = <K extends keyof Usual>(k: K): Usual[K] | undefined => own.find((o) => !isBlank(o[k] as Value | null | undefined))?.[k];
+  const sites = accessFor(procedures);
+  const general = settings.access.filter((a) => sites.includes(a));
+  const access = pick('access') ?? general;
+  // the usual sheath and closure belong to the usual access
+  const same = sites.length > 0 && (settings.access.length ? access.some((a) => settings.access.includes(a)) : sites.some((a) => /radial|artery/i.test(a)));
+  const closure = pick('closure') ?? (same ? settings.closure : null);
+  const primary = procedures.includes('ppci');
+  const details: Details = {};
+  for (const x of procedures) {
+    const d = settings.byProcedure[x]?.details;
+    const kept = usualFields(x).filter((f) => d && !isBlank(d[f.id])).map((f) => [f.id, d![f.id]] as const);
+    if (kept.length) details[x] = Object.fromEntries(kept);
+  }
+  return {
+    role: pick('role') ?? settings.role, supervision: pick('supervision') ?? settings.supervision,
+    indication: primary ? 'STEMI' : pick('indication') ?? (settings.indication && indicationsFor(procedures).includes(settings.indication) ? settings.indication : null),
+    sex: pick('sex') ?? settings.sex, dominance: procedures.some((x) => CORONARY.has(x)) ? pick('dominance') ?? settings.dominance : null,
+    urgency: primary ? 'Emergency' : pick('urgency') ?? settings.urgency,
+    access, sheath: pick('sheath') ?? (same ? settings.sheath : null), closure: closureFits(closure, access) ? closure : null, details,
+  };
+}
+const CORONARY = new Set(['cag', 'graft', 'pci', 'ppci']);
+/** A new lesion with the usual choices for PCI, those for primary PCI first. */
+export const usualLesion = (settings: Settings, procedures: string[]): Lesion =>
+  ({ ...emptyLesion(), ...(settings.byProcedure[procedures.includes('ppci') ? 'ppci' : 'pci']?.lesion ?? {}) });
+/** Procedures with usual choices of their own. */
+export const ownDefaults = (settings: Settings) => inCatalogueOrder(Object.keys(settings.byProcedure));
+
+/** The recorded fields of one procedure, in form order, ready to show. */
+export function detailLines(c: Case, id: string): [string, string][] {
+  const d = c.details[id] ?? {};
+  const lines = fieldsOf(id).filter((f) => !isBlank(d[f.id])).map((f): [string, string] => [f.label, fieldText(f, d[f.id])]);
+  return c.devices[id] ? [...lines, ['Device and notes', c.devices[id]]] : lines;
+}
+/** Labels of the numbers outside the range they can have. */
+export const oddDetails = (c: Case) => c.procedures.flatMap((x) => fieldsOf(x).filter((f) => {
+  const v = c.details[x]?.[f.id];
+  return f.range && typeof v === 'number' && (v < f.range[0] || v > f.range[1]);
+}).map((f) => f.label.toLowerCase()));
+
+/** `photos` holds both kinds; the reference itself says which one it is. */
+export const isVideo = (ref: string) => ref.startsWith('v-');
+/** "2 photos and 1 video" */
+export function mediaWords(photos: number, videos: number): string {
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return videos ? (photos ? `${n(photos, 'photo')} and ${n(videos, 'video')}` : n(videos, 'video')) : n(photos, 'photo');
+}
+export const mediaCount = (refs: string[]) => { const v = refs.filter(isVideo).length; return mediaWords(refs.length - v, v); };
 
 export function newCase(settings: Settings, procedures: string[], now = new Date()): Case {
   const at = now.toISOString();
   return {
-    incomplete: false, autoRef: false, id: newId(), createdAt: at, updatedAt: at, date: isoDate(now), hospital: settings.hospital, ref: '',
-    age: null, sex: null, procedures, role: settings.role, supervision: settings.supervision, supervisor: settings.supervisor,
-    ...presentation(settings, procedures), unstable: false,
-    access: settings.access, sheath: settings.sheath, closure: settings.closure, dominance: null, findings: {}, ef: null, lvedp: null,
+    incomplete: false, autoRef: false, id: newId(), createdAt: at, updatedAt: at, date: isoDate(now), hospital: settings.hospital, ref: '', fileCode: '',
+    age: null, procedures, ...defaultsFor(settings, procedures), supervisor: settings.supervisor,
+    unstable: false, findings: {}, ef: null, lvedp: null,
     measurements: [], haemo: { ra: null, paSys: null, paDia: null, paMean: null, wedge: null, output: null },
-    lesions: procedures.some((x) => x === 'pci' || x === 'ppci') ? [emptyLesion()] : [], doorToWire: null, devices: {},
+    lesions: procedures.some((x) => x === 'pci' || x === 'ppci') ? [usualLesion(settings, procedures)] : [], doorToWire: null, devices: {},
     contrast: null, fluoro: null, airKerma: null, dap: null, noComplications: false, complications: [], notes: '', photos: [],
   };
 }
@@ -398,10 +456,10 @@ export function monthly(cases: Case[], now = new Date()) {
 /** The picker's PCI keywords (CTO, laser and so on) are left out: here only what was recorded may match. */
 export function searchText(c: Case): string {
   return [
-    refLabel(c), c.hospital, c.supervisor, c.indication, c.notes, c.role, c.urgency, ...c.access, ...c.complications,
+    refLabel(c), c.fileCode, c.hospital, c.supervisor, c.indication, c.notes, c.role, c.urgency, ...c.access, ...c.complications,
     ...c.procedures.flatMap((x) => [procedureName(x), x === 'pci' ? '' : byId.get(x)?.also]),
     ...c.lesions.flatMap((l) => [l.vessel ? vesselName(l.vessel) : '', l.treatment, ...l.features, ...l.adjuncts]),
-    ...Object.values(c.devices),
+    ...Object.values(c.devices), ...c.procedures.flatMap((x) => detailLines(c, x).map(([, v]) => v)),
   ].filter(Boolean).join(' ').toLowerCase();
 }
 export const matches = (c: Case, query: string) => {
@@ -427,7 +485,7 @@ export function csvCell(v: unknown): string {
 }
 export function toCsv(cases: Case[]): string {
   const cols: [string, (c: Case) => unknown][] = [
-    ['Date', (c) => c.date], ['Hospital', (c) => c.hospital], ['Case number', (c) => c.ref], ['Age', (c) => c.age], ['Sex', (c) => c.sex],
+    ['Date', (c) => c.date], ['Hospital', (c) => c.hospital], ['Case number', (c) => c.ref], ['File code', (c) => c.fileCode], ['Age', (c) => c.age], ['Sex', (c) => c.sex],
     ['Procedures', (c) => c.procedures.map(procedureName).join('; ')], ['Role', (c) => c.role], ['Supervision', (c) => c.supervision],
     ['Supervisor', (c) => c.supervisor], ['Urgency', (c) => c.urgency], ['Indication', (c) => c.indication],
     ['Haemodynamically unstable', (c) => (c.unstable ? 'Yes' : 'No')], ['Access', (c) => c.access.join('; ')], ['Sheath', (c) => c.sheath], ['Closure', (c) => c.closure],
@@ -438,9 +496,9 @@ export function toCsv(cases: Case[]): string {
     ['Wedge', (c) => c.haemo.wedge], ['Cardiac output', (c) => c.haemo.output], ['PVR Wood units', (c) => pvr(c.haemo)],
     ['Lesions treated', (c) => (isPci(c) ? c.lesions.length : null)],
     ['Lesion details', (c) => (isPci(c) ? c.lesions.map((l) => `${l.vessel ? vesselName(l.vessel) : 'Vessel not set'}: ${lesionLine(l)}`).join(' | ') : null)],
-    ['Door to wire min', (c) => c.doorToWire], ['Devices', (c) => c.procedures.filter((x) => c.devices[x]).map((x) => `${procedureName(x)}: ${c.devices[x]}`).join('; ')],
+    ['Door to wire min', (c) => c.doorToWire], ['Procedure details', (c) => c.procedures.map((x) => [x, detailLines(c, x)] as const).filter(([, l]) => l.length).map(([x, l]) => `${procedureName(x)}: ${l.map(([k, v]) => `${k} ${v}`).join(', ')}`).join(' | ')],
     ['Contrast ml', (c) => c.contrast], ['Fluoroscopy min', (c) => c.fluoro], ['Air kerma mGy', (c) => c.airKerma], ['DAP Gy cm2', (c) => c.dap],
-    ['Complications', (c) => (c.complications.length ? c.complications.join('; ') : c.noComplications ? 'None' : null)], ['Notes', (c) => c.notes], ['Photos', (c) => c.photos.length], ['Details complete', (c) => (c.incomplete ? 'No' : 'Yes')],
+    ['Complications', (c) => (c.complications.length ? c.complications.join('; ') : c.noComplications ? 'None' : null)], ['Notes', (c) => c.notes], ['Photos', (c) => c.photos.filter((r) => !isVideo(r)).length], ['Videos', (c) => c.photos.filter(isVideo).length], ['Details complete', (c) => (c.incomplete ? 'No' : 'Yes')],
   ];
   const rows = [...cases].sort((a, b) => a.date.localeCompare(b.date));
   return '\uFEFF' + [cols.map(([h]) => csvCell(h)).join(','), ...rows.map((c) => cols.map(([, f]) => csvCell(f(c))).join(','))].join('\r\n') + '\r\n';

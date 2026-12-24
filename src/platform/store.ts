@@ -44,6 +44,8 @@ export const store: Store = {
   canLock: true,
   // the iPhone's own backup covers the installed app
   canBackup: false,
+  canVideo: false,
+  posterUri: async () => null,
   backupReminder: false,
   installed: true,
   place: 'Cases and photos are stored only on this iPhone. They are included in your iPhone backup if backups are on.',

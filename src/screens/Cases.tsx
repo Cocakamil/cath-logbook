@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLogbook } from '../logbook';
-import { diseaseSummary, hasGroup, isAngio, isPci, lesionLine, matches, parseDate, procedureName, refLabel, vesselName, type Case } from '../model';
+import { diseaseSummary, hasGroup, isAngio, isPci, lesionLine, matches, mediaCount, parseDate, procedureName, refLabel, vesselName, type Case } from '../model';
 import type { Routes } from '../nav';
 import { store } from '../platform/store';
 import type { Draft } from '../platform/types';
@@ -18,7 +18,7 @@ import { SearchField } from './Picker';
 const TO_COMPLETE = 'To complete';
 const FILTERS: [string, (c: Case) => boolean][] = [
   ['All', () => true], [TO_COMPLETE, (c) => c.incomplete], ['Angiography', isAngio], ['PCI', isPci], ['Valve', (c) => hasGroup(c, 'valve')], ['Structural', (c) => hasGroup(c, 'structural')],
-  ['Vascular', (c) => hasGroup(c, 'vascular')], ['Support', (c) => hasGroup(c, 'support')], ['With photos', (c) => c.photos.length > 0], ['Complications', (c) => c.complications.length > 0],
+  ['Vascular', (c) => hasGroup(c, 'vascular')], ['Support', (c) => hasGroup(c, 'support')], [store.canVideo ? 'Photos and videos' : 'With photos', (c) => c.photos.length > 0], ['Complications', (c) => c.complications.length > 0],
 ];
 const monthOf = (d: string) => parseDate(d).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
@@ -118,11 +118,11 @@ function CaseCard({ c, onPress }: { c: Case; onPress: () => void }) {
       <View style={{ flex: 1, gap: 2 }}>
         <T kind="headline" lines={2}>{names}</T>
         {finding ? <T kind="sub" lines={2}>{finding}</T> : null}
-        <T kind="foot" color={t.second}>{[refLabel(c), c.role, c.indication].filter(Boolean).join(', ')}</T>
+        <T kind="foot" color={t.second}>{[refLabel(c), c.fileCode && `File ${c.fileCode}`, c.role, c.indication].filter(Boolean).join(', ')}</T>
         {c.incomplete ? <T kind="foot" color={t.warn} style={{ fontWeight: '600' }}>To complete</T> : null}
         {c.complications.length ? <T kind="foot" color={t.danger} style={{ fontWeight: '600' }}>{c.complications.join(', ')}</T> : null}
       </View>
-      {c.photos.length ? <View accessibilityLabel={`${c.photos.length} photos`} style={{ flexDirection: 'row', gap: 4, alignItems: 'center', alignSelf: 'flex-start' }}><Icon name="image" size={16} color={t.second} /><T kind="foot" color={t.second}>{String(c.photos.length)}</T></View> : null}
+      {c.photos.length ? <View accessibilityLabel={mediaCount(c.photos)} style={{ flexDirection: 'row', gap: 4, alignItems: 'center', alignSelf: 'flex-start' }}><Icon name="image" size={16} color={t.second} /><T kind="foot" color={t.second}>{String(c.photos.length)}</T></View> : null}
     </Pressable>
   );
 }

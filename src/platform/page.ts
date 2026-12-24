@@ -42,6 +42,8 @@ export const pageStore: Store = {
   installed: true,
   backupReminder: false,
   canBackup: true,
+  canVideo: false,
+  posterUri: async () => null,
   get persistent() { return !ready || db !== null; },
   canLock: false,
   place: 'Cases and photos are stored in this private page in your Claude account. Only you can open it unless you share it.',

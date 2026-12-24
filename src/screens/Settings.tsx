@@ -77,7 +77,7 @@ export function SettingsScreen() {
         {mine.goals.map((g) => <View key={g.key}><Row label={metric(g.key).name} sub={g.primaryOnly ? 'As primary operator' : 'Any role'} value={String(g.target)} onPress={() => setGoal(g)} /><Divider /></View>)}
         <Button icon="plus" label="Add target" onPress={() => setGoal('new')} />
       </Section>
-      <Section title="Export" note="A spreadsheet file (CSV) with one line per case. It opens in Excel and Numbers. Photos are not included.">
+      <Section title="Export" note="A spreadsheet file (CSV) with one line per case. It opens in Excel and Numbers. Photos and videos are not included.">
         <Button icon="export" label={cases.length === 1 ? 'Export 1 case' : `Export ${cases.length} cases`} disabled={!cases.length} busy={exporting} onPress={() => ask({ title: 'Export the logbook?', message: 'The file holds case details in readable form. Keep it somewhere safe.', options: [{ label: 'Export', icon: 'export', run: () => void exportCsv() }] })} />
       </Section>
       {store.canBackup && store.persistent ? <BackupSection /> : null}

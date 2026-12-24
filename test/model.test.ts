@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, monthly, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, presentation, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
+import { DETAILS, usualFields } from '../src/details.ts';
+import { DEFAULT_SETTINGS, PROCEDURES, backupDue, closureFits, closureFor, csvCell, diseaseSummary, emptyLesion, goalCount, inPeriod, isoDate, matches, meanPA, median, metric, missingNumbers, monthAfter, monthly, defaultsFor, detailLines, accessFor, indicationsFor, complicationsFor, oddDetails, newCase, nextNumber, normaliseCase, outOfRange, parseNumber, pvr, quickProcedures, toCsv, withNumber, type Case } from '../src/model.ts';
 
 const make = (procedures: string[], patch: Partial<Case> = {}) => ({ ...newCase(DEFAULT_SETTINGS, procedures), ...patch });
 
@@ -110,10 +111,11 @@ test('new cases start with the chosen defaults', () => {
   const mine = { ...DEFAULT_SETTINGS, procedures: ['cag'], access: ['Right radial'], sheath: '6F', closure: 'Radial band', indication: 'NSTEMI', urgency: 'Urgent', supervision: 'Independent' };
   const c = newCase(mine, mine.procedures);
   assert.deepEqual([c.procedures, c.access, c.sheath, c.closure, c.indication, c.urgency, c.supervision], [['cag'], ['Right radial'], '6F', 'Radial band', 'NSTEMI', 'Urgent', 'Independent']);
-  assert.deepEqual(presentation(mine, ['ppci']), { indication: 'STEMI', urgency: 'Emergency' });
-  assert.equal(closureFor(mine, 'Radial band', ['Right femoral artery']), null);
-  assert.equal(closureFor(mine, 'Radial band', ['Left radial']), 'Radial band');
-  assert.equal(closureFor(mine, 'Plug device', ['Right radial']), 'Plug device'); // chosen by hand: never removed
+  const primary = defaultsFor(mine, ['ppci']);
+  assert.deepEqual([primary.indication, primary.urgency, primary.sheath], ['STEMI', 'Emergency', '6F']);
+  assert.equal(closureFor('Radial band', 'Radial band', ['Right femoral artery']), null);
+  assert.equal(closureFor('Radial band', 'Radial band', ['Left radial']), 'Radial band');
+  assert.equal(closureFor('Radial band', 'Plug device', ['Right radial']), 'Plug device'); // chosen by hand: never removed
   assert.ok(closureFits('Plug device', ['Right radial', 'Right femoral artery']) && !closureFits('Suture device', ['Right radial']));
   // defaults never reach a stored case
   assert.equal(normaliseCase({ id: 'x' }).urgency, null);
@@ -129,4 +131,46 @@ test('a backup is due monthly, and only when something changed', () => {
   assert.ok(!backupDue([c('2026-01-20T00:00:00Z')], last, new Date(2026, 1, 9)));
   assert.ok(backupDue([c('2026-01-20T00:00:00Z')], last, new Date(2026, 1, 10)));
   assert.ok(!backupDue([c('2026-01-09T00:00:00Z')], last, new Date(2026, 5, 1))); // nothing new since
+});
+
+test('every procedure has its own fields, with ids used once', () => {
+  for (const x of PROCEDURES) {
+    const f = DETAILS[x.id];
+    assert.ok(f?.length, x.id);
+    assert.equal(new Set(f.map((y) => y.id)).size, f.length, x.id);
+    for (const y of f) assert.ok(y.kind === 'number' ? y.range && y.range[0] < y.range[1] : y.options && new Set(y.options).size === y.options.length, `${x.id} ${y.id}`);
+    assert.ok(usualFields(x.id).every((y) => y.kind !== 'number'), x.id); // measurements are never filled in
+    for (const list of [indicationsFor([x.id]), complicationsFor([x.id]), accessFor([x.id])]) assert.equal(new Set(list).size, list.length, x.id);
+  }
+  assert.equal(Object.keys(DETAILS).length, PROCEDURES.length);
+});
+
+test('defaults fit the procedure, and one procedure can have its own', () => {
+  const mine = { ...DEFAULT_SETTINGS, access: ['Right femoral artery'], sheath: '6F', closure: 'Manual compression', urgency: 'Elective', indication: 'NSTEMI', supervision: 'Supervised' };
+  const tap = defaultsFor(mine, ['pericardio']);
+  assert.deepEqual([tap.access, tap.sheath, tap.closure, tap.indication, tap.urgency], [[], null, null, null, 'Elective']);
+  assert.deepEqual(defaultsFor(mine, ['rhc']).access, []);
+  assert.deepEqual([defaultsFor(mine, ['cag']).access, defaultsFor(mine, ['cag']).sheath], [['Right femoral artery'], '6F']);
+  const own = { ...mine, byProcedure: { pericardio: { urgency: 'Emergency', details: { approach: 'Subxiphoid', volume: 300, cause: 'Cancer' } }, pci: { access: ['Right radial'], sheath: '7F', closure: 'Radial band' } } };
+  const c = newCase(own, ['pericardio']);
+  assert.deepEqual([c.urgency, c.details], ['Emergency', { pericardio: { approach: 'Subxiphoid', cause: 'Cancer' } }]); // a measured volume stays empty
+  const both = defaultsFor(own, ['cag', 'pci']);
+  assert.deepEqual([both.access, both.sheath, both.closure, both.urgency], [['Right radial'], '7F', 'Radial band', 'Elective']);
+  const stent = { ...mine, dominance: 'Right', sex: 'Male', byProcedure: { pci: { lesion: { treatment: 'Drug-eluting stent', timiPost: '3' } } } };
+  const pci = newCase(stent, ['pci']);
+  assert.deepEqual([pci.lesions[0].treatment, pci.lesions[0].timiPost, pci.lesions[0].vessel, pci.dominance, pci.sex], ['Drug-eluting stent', '3', null, 'Right', 'Male']);
+  assert.equal(newCase(stent, ['tavi']).dominance, null);
+  assert.deepEqual([normaliseCase({ id: 'x' }).sex, normaliseCase({ id: 'x' }).fileCode], [null, '']);
+  assert.deepEqual(DEFAULT_SETTINGS.byProcedure, {});
+});
+
+test('own fields are shown, searched, exported and checked', () => {
+  const c = make(['pericardio'], { details: { pericardio: { approach: 'Apical', guidance: ['Echo', 'ECG'], volume: 450 } }, devices: { pericardio: 'Pigtail' }, access: ['Right femoral artery'] });
+  assert.deepEqual(detailLines(c, 'pericardio'), [['Approach', 'Apical'], ['Guidance', 'Echo, ECG'], ['Fluid removed', '450 ml'], ['Device and notes', 'Pigtail']]);
+  assert.ok(matches(c, 'apical echo') && !matches(c, 'subxiphoid'));
+  assert.match(toCsv([c]), /Pericardiocentesis: Approach Apical, Guidance Echo, ECG, Fluid removed 450 ml/);
+  assert.deepEqual(oddDetails(c), []);
+  assert.deepEqual(oddDetails({ ...c, details: { pericardio: { volume: 45000 } } }), ['fluid removed']);
+  assert.deepEqual(accessFor(['pericardio'], c.access), ['Right femoral artery']); // a saved value is never hidden
+  assert.deepEqual(normaliseCase({ id: 'x' }).details, {});
 });

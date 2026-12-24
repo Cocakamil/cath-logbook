@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Cath Logbook</title>
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -21,11 +21,14 @@ html,body,#root{height:100%}
 body{margin:0;overflow:hidden;background:light-dark(#F7F1E7,#1D1A1A);font-family:system-ui,-apple-system,sans-serif}
 :root{color-scheme:light dark}
 #root{display:flex}
+/* iPhone (iOS 26 and later) blurs the top of an installed web app unless a solid, full-width fixed element sits behind the status bar */
+#top{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background-color:light-dark(#F7F1E7,#1D1A1A);z-index:10}
 input:focus-visible,textarea:focus-visible{outline:none}
 :is(button,a,[role],input[type=date]):focus-visible{outline:3px solid light-dark(#6B1E2E,#D8C3A0);outline-offset:2px}
 </style>
 </head>
 <body>
+<div id="top"></div>
 <div id="root"></div>
 <script src="app.js"></script>
 </body>

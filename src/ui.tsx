@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { LIMITS, outOfRange, parseNumber, type LimitKey } from './model';
+import { LIMITS, parseNumber, type LimitKey } from './model';
 import { SERIF, useTheme } from './theme';
 
 const PATHS = {
@@ -17,6 +17,8 @@ const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   check: 'M4 12.5l5.5 5.5L20 6.5',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  video: 'M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5z',
+  play: 'M7 4.5v15l12-7.5z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
@@ -122,12 +124,13 @@ export function TextRow({ label, value, onChange, placeholder, multiline }: { la
   );
 }
 /** Keeps what was typed, so "3," is not rewritten while someone is entering 3,5. */
-export function NumberRow({ label, unit, value, onChange, limit, whole }: { label: string; unit?: string; value: number | null; onChange: (v: number | null) => void; limit: LimitKey; whole?: boolean }) {
+export function NumberRow({ label, unit, value, onChange, limit, range: own_, whole }: { label: string; unit?: string; value: number | null; onChange: (v: number | null) => void; limit?: LimitKey; range?: readonly [number, number]; whole?: boolean }) {
   const t = useTheme();
   const [text, setText] = useState(value == null ? '' : String(value));
   const own = useRef(value);
   useEffect(() => { if (value !== own.current) { own.current = value; setText(value == null ? '' : String(value)); } }, [value]);
-  const bad = outOfRange(limit, value) || (text.trim() !== '' && value == null);
+  const range = own_ ?? (limit ? LIMITS[limit] : undefined);
+  const bad = (!!range && value != null && (value < range[0] || value > range[1])) || (text.trim() !== '' && value == null);
   return (
     <View>
       <View style={[s.row, { alignItems: 'center' }]}>
@@ -137,7 +140,7 @@ export function NumberRow({ label, unit, value, onChange, limit, whole }: { labe
           placeholder="–" placeholderTextColor={t.second} style={[s.input, { color: bad ? t.danger : t.ink, textAlign: 'right', fontVariant: ['tabular-nums'] }]} />
         {unit ? <T color={t.second} kind="sub">{unit}</T> : null}
       </View>
-      {bad ? <T kind="foot" color={t.danger} style={{ paddingHorizontal: 16, paddingBottom: 10 }}>{`Check this value. Expected ${LIMITS[limit][0]} to ${LIMITS[limit][1]}.`}</T> : null}
+      {bad ? <T kind="foot" color={t.danger} style={{ paddingHorizontal: 16, paddingBottom: 10 }}>{`Check this value. ${range ? `Expected ${range[0]} to ${range[1]}.` : ''}`}</T> : null}
     </View>
   );
 }
@@ -190,7 +193,7 @@ export function TopBar({ title, left, right, sheet }: { title: string; left: Rea
   const t = useTheme();
   const i = useSafeAreaInsets();
   return (
-    <View style={{ paddingTop: sheet && Platform.OS === 'ios' ? 8 : i.top, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.line }}>
+    <View style={{ paddingTop: sheet && Platform.OS === 'ios' ? 8 : i.top, backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.line }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
         <View style={{ flex: 1, alignItems: 'flex-start' }}>{left}</View>
         <T kind="headline" header lines={1} style={{ flexShrink: 1, textAlign: 'center' }}>{title}</T>
